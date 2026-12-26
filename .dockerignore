@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+__pycache__
+*.pyc
+*.log
+apps/time-is-now/*
+!apps/time-is-now/TimeIsNow.slnx
+!apps/time-is-now/src
+**/.env
+**/.env.*
+**/bin
+**/obj
+**/node_modules

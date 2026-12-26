@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TimeIsNow v2 — LimePane Web</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="tin-shell">
+    <header class="tin-top">
+      <div class="tin-brand">
+        <a href="/" class="tin-back" title="Back to LimePane Hub">← Hub</a>
+        <div>
+          <strong>TimeIsNow <span class="lime">v2</span></strong>
+          <small id="todayLabel">Loading…</small>
+        </div>
+      </div>
+
+      <nav class="tin-nav" aria-label="Sections">
+        <button type="button" class="is-active" data-tab="today">Today</button>
+        <button type="button" data-tab="todos">Todos</button>
+        <button type="button" data-tab="habits">Habits &amp; Goals</button>
+        <button type="button" data-tab="finance">Finance</button>
+        <button type="button" data-tab="journal">Journal</button>
+        <a href="/notes/" class="tin-back" style="align-self:center">Notes ↗</a>
+      </nav>
+
+      <div class="tin-user" id="userBadge">● User #1</div>
+    </header>
+
+    <main class="tin-main" id="mainView"></main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Art of Everything — LimePane Web</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=home3" />
+</head>
+<body>
+  <div class="jr-app jr-home-app">
+    <header class="home-header">
+      <div class="home-brand"><img src="/favicon.svg" alt="" width="34" height="34" />LimePane</div>
+      <form id="searchForm" role="search">
+        <span aria-hidden="true" class="magnifier"></span>
+        <input type="search" id="filterInput" placeholder="Search apps and shortcuts" aria-label="Search apps and shortcuts" autocomplete="off" />
+        <kbd>Ctrl K</kbd>
+      </form>
+      <div class="home-actions">
+        <button id="panelToggle" type="button" popovertarget="workspace" aria-label="Workspace status">
+          <span class="status-dot"></span><span id="onlineStrip">Status</span>
+        </button>
+        <div id="userPill" hidden>
+          <button id="profileButton" popovertarget="profile" type="button" aria-label="Account"></button>
+          <div id="profile" popover class="menu">
+            <strong id="userLabel"></strong>
+            <button id="signOutBtn" type="button">Sign out</button>
+          </div>
+        </div>
+      </div>
+      <aside id="workspace" popover class="menu" aria-label="Workspace status">
+        <h2>Workspace status</h2>
+        <div class="memory">
+          <strong>System memory</strong>
+          <span id="ramDetail"></span>
+          <progress id="ramFill" max="100" aria-label="Memory used"></progress>
+        </div>
+        <strong>Docker databases</strong>
+        <div id="dbPills"></div>
+        <button id="refreshBtn" type="button">Refresh status</button>
+      </aside>
+    </header>
+    <main class="home-main">
+      <div class="home-heading">
+        <h1>The Art of Everything</h1>
+        <div class="home-date">
+          <time id="clockDisplay"></time>
+          <span id="dateDisplay"></span>
+        </div>
+      </div>
+      <section id="projectGrid" aria-label="Apps"></section>
+      <nav class="quick-links" aria-label="Quick links" id="quickLinks"></nav>
+      <p id="emptyResults" role="status" hidden>No matching apps or shortcuts.</p>
+    </main>
+
+    <div class="jr-auth-backdrop" id="authGate" hidden>
+      <div class="jr-auth-art">
+        <div class="jr-auth-brand"><img src="./favicon.svg" alt="" /> LimePane</div>
+        <p>The Art of<br />Everything</p>
+      </div>
+      <div class="jr-auth-panel">
+        <form class="jr-auth-card" id="authForm" autocomplete="on" novalidate>
+          <h2 id="authTitle">Welcome back</h2>
+          <p id="authSubtitle">Sign in to your LimePane account.</p>
+          <label class="jr-field" id="authNameField" hidden>
+            <span>Display name</span>
+            <input id="authName" autocomplete="name" maxlength="100" required disabled />
+          </label>
+
+          <label class="jr-field">
+            <span>Email</span>
+            <input type="email" id="authEmail" maxlength="256" placeholder="you@example.com" required autocomplete="email" />
+          </label>
+
+          <label class="jr-field">
+            <span>Password</span>
+            <span class="jr-password">
+              <input type="password" id="authPassword" placeholder="••••••••" required maxlength="100" autocomplete="current-password" />
+              <button type="button" id="authReveal" aria-controls="authPassword">Show</button>
+            </span>
+          </label>
+
+          <div class="jr-auth-error" id="authError" role="alert" hidden></div>
+
+          <button type="submit" class="jr-auth-submit" id="authSubmit">Sign in</button>
+          <button type="button" id="authToggle">Create account</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js?v=home3"></script>
+</body>
+</html>

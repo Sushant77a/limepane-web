@@ -1,0 +1,50 @@
+{
+  "name": "The Art of Everything",
+  "projects": [
+    {
+      "id": "notes",
+      "name": "Notes",
+      "tagline": "Write notes, connect ideas and organize your vault.",
+      "category": "Knowledge Base",
+      "bundled": true,
+      "stack": [
+        "Bundled",
+        "Postgres",
+        "Uploads"
+      ],
+      "url": "/notes/",
+      "db": "personal-postgres / the_system",
+      "quickLinks": [
+        {
+          "label": "Open Vault",
+          "url": "/notes/"
+        }
+      ],
+      "accent": "#c4adfb",
+      "cover": "notes.webp"
+    },
+    {
+      "id": "time-is-now",
+      "name": "TimeIsNow v2",
+      "tagline": "Plan your day, track habits and review your finances.",
+      "category": "Life OS",
+      "bundled": true,
+      "stack": [
+        "Bundled",
+        "ES Modules",
+        "Postgres"
+      ],
+      "url": "/time-is-now/",
+      "db": "personal-postgres / timeisnow (tin_*)",
+      "quickLinks": [
+        {
+          "label": "Today",
+          "url": "/time-is-now/"
+        }
+      ],
+      "accent": "#7de3ff",
+      "cover": "time-is-now.webp"
+    }
+  ],
+  "maxSlots": 4
+}

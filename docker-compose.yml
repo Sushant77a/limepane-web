@@ -1,0 +1,57 @@
+services:
+  postgres:
+    image: postgres:18-alpine
+    container_name: personal-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: the_system
+      POSTGRES_PASSWORD: ${PERSONAL_PG_PASSWORD:?Set PERSONAL_PG_PASSWORD in .env}
+    volumes:
+      - personal_data:/var/lib/postgresql
+      - ./scripts/create-timeisnow.sql:/docker-entrypoint-initdb.d/01-timeisnow.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d the_system"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  limepane-web:
+    build: .
+    container_name: limepane-web
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    init: true
+    env_file:
+      - .env
+    healthcheck:
+      test: ["CMD", "python3", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 15s
+    environment:
+      PORT: "8000"
+      PG_HOST: "postgres"
+      PG_PASSWORD: ${PERSONAL_PG_PASSWORD}
+      PG_PORT: "5432"
+      PG_USER: "postgres"
+      PG_DB: "the_system"
+      TIN_DB: "timeisnow"
+      AUTH_API_BASE: "http://127.0.0.1:5099"
+      ASPNETCORE_URLS: "http://127.0.0.1:5099"
+      ConnectionStrings__TimeIsNow: "Host=postgres;Port=5432;Database=timeisnow;Username=postgres;Password=${PERSONAL_PG_PASSWORD}"
+      Jwt__SecretKey: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+      ApplyMigrations: "true"
+      UPLOADS_DIR: "/uploads"
+    volumes:
+      - .:/app
+      - ./uploads:/uploads
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+volumes:
+  personal_data:
+    name: personal_postgres_data

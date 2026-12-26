@@ -1,0 +1,30 @@
+# Secrets & local env
+.env
+.env.local
+.env.*.local
+*.pid
+*.log
+
+# .NET build artifacts
+bin/
+obj/
+publish/
+
+# Node / frontend
+node_modules/
+dist/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# OS / editor
+.DS_Store
+.idea/
+.freebuff/
+.sisyphus/
+
+# Uploaded media files
+uploads/*
+!uploads/.gitkeep

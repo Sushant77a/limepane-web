@@ -1,0 +1,42 @@
+# .NET build output
+[Bb]in/
+[Oo]bj/
+.vs/
+*.user
+*.suo
+
+# Node / Vite
+node_modules/
+client/dist/
+client/dist-ssr/
+*.local
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Playwright
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+
+# Local runtime files
+logs/
+.run/
+.sisyphus/
+
+# Local secrets and environment files
+.env
+.env.*
+!.env.example
+*.secret.json
+src/TimeIsNow.API/appsettings.Development.json
+src/TimeIsNow.API/appsettings.Local.json
+
+# IDE and operating-system files
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+Thumbs.db
