@@ -1808,7 +1808,7 @@ body[data-tab="journal"] .lp-hero h1 {
 .tin-clean-sec__head {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 12px;
   padding-bottom: 8px;
   border-bottom: 1px solid var(--lp-border);
@@ -1826,13 +1826,13 @@ body[data-tab="journal"] .lp-hero h1 {
   font-weight: 500;
 }
 .tin-icon-add {
-  width: 34px;
-  height: 34px;
+  width: 30px;
+  height: 30px;
   border-radius: 999px;
   border: 1px solid rgba(20, 28, 13, 0.14);
   background: linear-gradient(180deg, #d5ff66 0%, #c4f93a 100%);
   color: #141c0d;
-  font: 700 20px/1 "Plus Jakarta Sans", var(--lp-font);
+  font: 700 18px/1 "Plus Jakarta Sans", var(--lp-font);
   display: inline-flex;
   align-items: center;
   justify-content: center;
