@@ -92,6 +92,10 @@ let protoFormOpen = false;
 let editingProtoId = null;
 let protoDraft = null; // { title, source, source_url, source_ts, duration_days, accent, stepsText, spark_id }
 let protoShowArchived = false;
+let schedAddOpen = false;
+let sparkAddOpen = false;
+let todoAddOpen = false;
+let finAddOpen = false;
 let habitAddOpen = false;
 let goalAddOpen = false;
 let customizeOpen = false;
@@ -782,15 +786,29 @@ function renderToday() {
   ` : "";
 
   const todosHtml = isModOn("todos") ? `
-    <section class="card">
-      <h2>Open todos <small>${openTodos.length} remaining</small></h2>
+    <section class="tin-clean-sec">
+      <div class="tin-clean-sec__head">
+        <div>
+          <h2>Open todos</h2>
+          <small>${openTodos.length} remaining</small>
+        </div>
+        <button type="button" class="tin-icon-add ${todoAddOpen ? "is-open" : ""}" data-toggle-todo-add title="${todoAddOpen ? "Close" : "Add task"}" aria-label="Add task">${todoAddOpen ? "×" : "+"}</button>
+      </div>
+      ${todoAddOpen ? `
+        <form class="add-row tin-inline-add" id="todoForm">
+          <input class="grow" name="title" placeholder="What needs doing?" required />
+          <select name="category"><option>Personal</option><option>Study</option><option>Work</option></select>
+          <select name="priority"><option>High</option><option selected>Medium</option><option>Low</option></select>
+          <button class="btn" type="submit">Add</button>
+        </form>
+      ` : ""}
       <div class="item-list">
         ${openTodos.slice(0, 6).map((t) => `
           <div class="item">
             <input type="checkbox" data-toggle-todo="${t.id}" ${t.is_done ? "checked" : ""} />
             <span class="title">${esc(t.title)}</span>
             <span class="pill">${esc(t.category)}</span>
-          </div>`).join("") || `<div class="empty">Nothing open right now — add a task in Todos.</div>`}
+          </div>`).join("") || `<div class="empty">Nothing open right now — tap + to add a task.</div>`}
       </div>
     </section>
   ` : "";
@@ -1076,68 +1094,71 @@ function renderSchedule() {
 
     ${spotlightHtml}
 
-    <section class="card ${editingItem ? "card--violet" : "card--lime"}" id="scheduleBuilderCard">
-      <h2>
-        <span>${esc(builderHeading)}</span>
-        ${editingItem
-          ? `<button type="button" class="link-btn" id="cancelEditSched">Cancel edit</button>`
-          : `<small>${isDayView ? "Defaults to this date — or change recurrence" : "Changes apply every week"}</small>`}
-      </h2>
-      ${canScopeOverride ? `
-        <div class="sched-scope-bar">
-          <span class="sched-scope-bar__label">Apply change to:</span>
-          <button type="button" class="sched-scope-btn ${editScope === "day" ? "is-active" : ""}" data-edit-scope="day">Only ${esc(fmtShortDate(viewDate))}</button>
-          <button type="button" class="sched-scope-btn ${editScope === "template" ? "is-active" : ""}" data-edit-scope="template">Every ${esc(RECURRENCE_LABELS[editingItem.recurrence])} template</button>
-        </div>
-      ` : ""}
-      <form class="sched-form" id="scheduleForm">
-        <div class="sched-form__row add-row" style="margin-bottom:0;">
-          <input class="grow" name="title" placeholder="What are you focusing on?" value="${esc(editingItem?.title || "")}" required />
-          <div class="sched-time-pair">
-            <input type="time" name="start_time" id="schedStartInput" value="${defaults.start_time}" required aria-label="Start time" />
-            <span class="sched-time-sep">to</span>
-            <input type="time" name="end_time" id="schedEndInput" value="${defaults.end_time}" required aria-label="End time" />
+    ${(schedAddOpen || editingItem || prefillTimes) ? `
+      <section class="card ${editingItem ? "card--violet" : "card--lime"}" id="scheduleBuilderCard">
+        <h2>
+          <span>${esc(builderHeading)}</span>
+          <button type="button" class="link-btn" id="cancelEditSched">${editingItem ? "Cancel edit" : "Close"}</button>
+        </h2>
+        ${canScopeOverride ? `
+          <div class="sched-scope-bar">
+            <span class="sched-scope-bar__label">Apply change to:</span>
+            <button type="button" class="sched-scope-btn ${editScope === "day" ? "is-active" : ""}" data-edit-scope="day">Only ${esc(fmtShortDate(viewDate))}</button>
+            <button type="button" class="sched-scope-btn ${editScope === "template" ? "is-active" : ""}" data-edit-scope="template">Every ${esc(RECURRENCE_LABELS[editingItem.recurrence])} template</button>
           </div>
-          <select name="category" aria-label="Category">
-            ${["Focus", "Work", "Study", "Health", "Personal"].map((c) =>
-              `<option value="${c}" ${activeCategory === c ? "selected" : ""}>${c}</option>`
-            ).join("")}
-          </select>
-          <select name="recurrence" id="schedRecurrenceSelect" aria-label="Recurrence" style="${isOverrideEdit ? "display:none;" : ""}">
-            ${RECURRENCE_OPTIONS.map(([val, label]) => {
-              const optLabel = (val === "once" && isDayView) ? `Only ${fmtShortDate(specificVal)}` : label;
-              return `<option value="${val}" ${activeRecurrence === val ? "selected" : ""}>${esc(optLabel)}</option>`;
+        ` : ""}
+        <form class="sched-form" id="scheduleForm">
+          <div class="sched-form__row add-row" style="margin-bottom:0;">
+            <input class="grow" name="title" placeholder="What are you focusing on?" value="${esc(editingItem?.title || "")}" required />
+            <div class="sched-time-pair">
+              <input type="time" name="start_time" id="schedStartInput" value="${defaults.start_time}" required aria-label="Start time" />
+              <span class="sched-time-sep">to</span>
+              <input type="time" name="end_time" id="schedEndInput" value="${defaults.end_time}" required aria-label="End time" />
+            </div>
+            <select name="category" aria-label="Category">
+              ${["Focus", "Work", "Study", "Health", "Personal"].map((c) =>
+                `<option value="${c}" ${activeCategory === c ? "selected" : ""}>${c}</option>`
+              ).join("")}
+            </select>
+            <select name="recurrence" id="schedRecurrenceSelect" aria-label="Recurrence" style="${isOverrideEdit ? "display:none;" : ""}">
+              ${RECURRENCE_OPTIONS.map(([val, label]) => {
+                const optLabel = (val === "once" && isDayView) ? `Only ${fmtShortDate(specificVal)}` : label;
+                return `<option value="${val}" ${activeRecurrence === val ? "selected" : ""}>${esc(optLabel)}</option>`;
+              }).join("")}
+            </select>
+            <input type="date" name="specific_date" id="schedSpecificDate" value="${specificVal}" style="${!isOverrideEdit && !isDayView && activeRecurrence === "once" ? "" : "display:none;"}" aria-label="Specific date" />
+          </div>
+          <div class="sched-custom-days" id="schedCustomDaysRow" style="${!isOverrideEdit && activeRecurrence === "custom" ? "" : "display:none;"}">
+            <span class="sched-custom-days__label">Repeat on:</span>
+            ${[1, 2, 3, 4, 5, 6, 7].map((d) => {
+              const on = Array.isArray(editingItem?.days_of_week) ? editingItem.days_of_week.includes(d) : [1, 3, 5].includes(d);
+              return `<button type="button" class="sched-day-toggle ${on ? "is-on" : ""}" data-custom-dow="${d}">${ISO_DAY_SHORT[d]}</button>`;
             }).join("")}
-          </select>
-          <input type="date" name="specific_date" id="schedSpecificDate" value="${specificVal}" style="${!isOverrideEdit && !isDayView && activeRecurrence === "once" ? "" : "display:none;"}" aria-label="Specific date" />
-        </div>
-        <div class="sched-custom-days" id="schedCustomDaysRow" style="${!isOverrideEdit && activeRecurrence === "custom" ? "" : "display:none;"}">
-          <span class="sched-custom-days__label">Repeat on:</span>
-          ${[1, 2, 3, 4, 5, 6, 7].map((d) => {
-            const on = Array.isArray(editingItem?.days_of_week) ? editingItem.days_of_week.includes(d) : [1, 3, 5].includes(d);
-            return `<button type="button" class="sched-day-toggle ${on ? "is-on" : ""}" data-custom-dow="${d}">${ISO_DAY_SHORT[d]}</button>`;
-          }).join("")}
-        </div>
-        <div class="sched-form__row add-row" style="margin-bottom:0;">
-          <input class="grow" name="notes" placeholder="Optional note or concrete outcome for this block…" value="${esc(editingItem?.notes || "")}" />
-          <button class="btn" type="submit">${editingItem ? (isOverrideEdit ? `Save for ${fmtShortDate(viewDate)}` : "Save template") : "Add block"}</button>
-        </div>
-        <div id="schedErrorBox" class="sched-error" style="${scheduleError ? "" : "display:none;"}">${esc(scheduleError)}</div>
-      </form>
-    </section>
+          </div>
+          <div class="sched-form__row add-row" style="margin-bottom:0;">
+            <input class="grow" name="notes" placeholder="Optional note or concrete outcome for this block…" value="${esc(editingItem?.notes || "")}" />
+            <button class="btn" type="submit">${editingItem ? (isOverrideEdit ? `Save for ${fmtShortDate(viewDate)}` : "Save template") : "Add block"}</button>
+          </div>
+          <div id="schedErrorBox" class="sched-error" style="${scheduleError ? "" : "display:none;"}">${esc(scheduleError)}</div>
+        </form>
+      </section>
+    ` : ""}
 
-    <section class="card">
-      <h2>
-        <span>${esc(listHeading)}</span>
-        <small>${isDayView
-          ? `${doneCount} of ${plannedItems.length} done`
-          : `${listToRender.length} template blocks`}</small>
-      </h2>
+    <section class="tin-clean-sec">
+      <div class="tin-clean-sec__head">
+        <div>
+          <h2>${esc(listHeading)}</h2>
+          <small>${isDayView
+            ? `${doneCount} of ${plannedItems.length} done`
+            : `${listToRender.length} template blocks`}</small>
+        </div>
+        <button type="button" class="tin-icon-add ${(schedAddOpen || editingItem || prefillTimes) ? "is-open" : ""}" data-toggle-sched-add title="${(schedAddOpen || editingItem || prefillTimes) ? "Close" : "Add schedule block"}" aria-label="Add schedule block">${(schedAddOpen || editingItem || prefillTimes) ? "×" : "+"}</button>
+      </div>
       <div class="sched-timeline">
         ${rowsHtml.join("") || `<div class="empty">${
           isDayView
-            ? "Nothing scheduled for this day — add a block above."
-            : "No blocks in this template yet — add one above."
+            ? "Nothing scheduled for this day — tap + to add a block."
+            : "No blocks in this template yet — tap + to add one."
         }</div>`}
       </div>
     </section>
@@ -1225,39 +1246,47 @@ function renderSparks() {
 
   return `
     <div class="tin-main sched-font">
-      <section class="card ${lensCardWashClass(activeLens)}" id="sparkBuilderCard">
-        <h2>
-          <span>${editingSpark ? "Edit spark" : "Capture a spark"}</span>
-          ${editingSpark
-            ? `<button type="button" class="link-btn" id="cancelEditSpark">Cancel edit</button>`
-            : `<small>Podcast insight, realization, or rule worth remembering</small>`}
-        </h2>
-        <form id="sparkForm" style="display:flex;flex-direction:column;gap:10px;">
-          <textarea name="insight" rows="2" placeholder="What felt true or clicked for you? Write it in your own words…" required>${esc(editingSpark?.insight || "")}</textarea>
-          <div class="add-row" style="margin-bottom:0;">
-            <input class="grow" name="takeaway" placeholder="How to apply it / one-line rule (optional)…" value="${esc(editingSpark?.takeaway || "")}" />
-          </div>
-          <div class="add-row" style="margin-bottom:0;">
-            <input class="grow" name="source_url" id="sparkSourceUrl" type="text" inputmode="url" placeholder="YouTube or source URL (optional) — e.g. https://youtu.be/..." value="${esc(editingLink ? editingLink.cleanUrl : (editingSpark?.source_url || ""))}" />
-            <input class="spark-ts-input" name="source_ts" id="sparkSourceTs" placeholder="Time (e.g. 14:32)" title="Exact YouTube timestamp — MM:SS, H:MM:SS, or seconds" value="${esc(editingLink?.tsLabel || "")}" />
-          </div>
-          <div class="add-row" style="margin-bottom:0;">
-            <input class="grow" name="source" placeholder="Source — e.g. Huberman podcast, book, conversation (optional)…" value="${esc(editingSpark?.source || "")}" />
-            <select name="lens" id="sparkLensSelect" aria-label="Lens">
-              ${SPARK_LENSES.map(([val, lbl]) =>
-                `<option value="${val}" ${activeLens === val ? "selected" : ""}>${esc(lbl)}</option>`
-              ).join("")}
-            </select>
-            <select name="importance" aria-label="Importance (1–10)" title="How important is this? (1–10)">
-              ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) =>
-                `<option value="${n}" ${activeImp === n ? "selected" : ""}>${n} / 10</option>`
-              ).join("")}
-            </select>
-            <button class="btn" type="submit">${editingSpark ? "Save changes" : "Save spark"}</button>
-          </div>
-          ${sparkToast ? `<div style="font-size:13.5px;font-weight:600;color:var(--lp-emerald);">${esc(sparkToast)}</div>` : ""}
-        </form>
-      </section>
+      <div class="tin-clean-sec__head">
+        <div>
+          <h2>Sparks</h2>
+          <small>${activeSparks.length} active${archivedSparks.length ? ` · ${archivedSparks.length} archived` : ""}</small>
+        </div>
+        <button type="button" class="tin-icon-add ${(sparkAddOpen || editingSpark) ? "is-open" : ""}" data-toggle-spark-add title="${(sparkAddOpen || editingSpark) ? "Close" : "Capture a spark"}" aria-label="Capture a spark">${(sparkAddOpen || editingSpark) ? "×" : "+"}</button>
+      </div>
+      ${sparkToast ? `<div style="font-size:13.5px;font-weight:600;color:var(--lp-emerald);">${esc(sparkToast)}</div>` : ""}
+
+      ${(sparkAddOpen || editingSpark) ? `
+        <section class="card ${lensCardWashClass(activeLens)}" id="sparkBuilderCard">
+          <h2>
+            <span>${editingSpark ? "Edit spark" : "Capture a spark"}</span>
+            <button type="button" class="link-btn" id="cancelEditSpark">${editingSpark ? "Cancel edit" : "Close"}</button>
+          </h2>
+          <form id="sparkForm" style="display:flex;flex-direction:column;gap:10px;">
+            <textarea name="insight" rows="2" placeholder="What felt true or clicked for you? Write it in your own words…" required>${esc(editingSpark?.insight || "")}</textarea>
+            <div class="add-row" style="margin-bottom:0;">
+              <input class="grow" name="takeaway" placeholder="How to apply it / one-line rule (optional)…" value="${esc(editingSpark?.takeaway || "")}" />
+            </div>
+            <div class="add-row" style="margin-bottom:0;">
+              <input class="grow" name="source_url" id="sparkSourceUrl" type="text" inputmode="url" placeholder="YouTube or source URL (optional) — e.g. https://youtu.be/..." value="${esc(editingLink ? editingLink.cleanUrl : (editingSpark?.source_url || ""))}" />
+              <input class="spark-ts-input" name="source_ts" id="sparkSourceTs" placeholder="Time (e.g. 14:32)" title="Exact YouTube timestamp — MM:SS, H:MM:SS, or seconds" value="${esc(editingLink?.tsLabel || "")}" />
+            </div>
+            <div class="add-row" style="margin-bottom:0;">
+              <input class="grow" name="source" placeholder="Source — e.g. Huberman podcast, book, conversation (optional)…" value="${esc(editingSpark?.source || "")}" />
+              <select name="lens" id="sparkLensSelect" aria-label="Lens">
+                ${SPARK_LENSES.map(([val, lbl]) =>
+                  `<option value="${val}" ${activeLens === val ? "selected" : ""}>${esc(lbl)}</option>`
+                ).join("")}
+              </select>
+              <select name="importance" aria-label="Importance (1–10)" title="How important is this? (1–10)">
+                ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) =>
+                  `<option value="${n}" ${activeImp === n ? "selected" : ""}>${n} / 10</option>`
+                ).join("")}
+              </select>
+              <button class="btn" type="submit">${editingSpark ? "Save changes" : "Save spark"}</button>
+            </div>
+          </form>
+        </section>
+      ` : ""}
 
       ${recall && activeSparks.length > 1 ? `
         <section class="spark-recall spark-recall--${lensKey(recall.lens)}">
@@ -1384,18 +1413,23 @@ function renderSparks() {
 
 function renderTodos() {
   return `
-    <section class="card card--lime">
-      <h2>Add a task <small>${data.todos.length} total</small></h2>
-      <form class="add-row" id="todoForm" style="margin-bottom:0">
-        <input class="grow" name="title" placeholder="What needs doing?" required />
-        <select name="category"><option>Personal</option><option>Study</option><option>Work</option></select>
-        <select name="priority"><option>High</option><option selected>Medium</option><option>Low</option></select>
-        <input type="date" name="due_date" />
-        <button class="btn" type="submit">Add task</button>
-      </form>
-    </section>
-    <section class="card">
-      <h2>All tasks</h2>
+    <section class="tin-clean-sec sched-font">
+      <div class="tin-clean-sec__head">
+        <div>
+          <h2>Tasks</h2>
+          <small>${data.todos.length} total</small>
+        </div>
+        <button type="button" class="tin-icon-add ${todoAddOpen ? "is-open" : ""}" data-toggle-todo-add title="${todoAddOpen ? "Close" : "Add task"}" aria-label="Add task">${todoAddOpen ? "×" : "+"}</button>
+      </div>
+      ${todoAddOpen ? `
+        <form class="add-row tin-inline-add" id="todoForm">
+          <input class="grow" name="title" placeholder="What needs doing?" required />
+          <select name="category"><option>Personal</option><option>Study</option><option>Work</option></select>
+          <select name="priority"><option>High</option><option selected>Medium</option><option>Low</option></select>
+          <input type="date" name="due_date" />
+          <button class="btn" type="submit">Add task</button>
+        </form>
+      ` : ""}
       <div class="item-list">
         ${data.todos.map((t) => `
           <div class="item ${t.is_done ? "is-done" : ""}">
@@ -1405,7 +1439,7 @@ function renderTodos() {
             <span class="pill">${esc(t.priority)}</span>
             ${t.due_date ? `<span class="pill">${t.due_date}</span>` : ""}
             <button type="button" class="btn-del" data-del-todo="${t.id}">Remove</button>
-          </div>`).join("") || `<div class="empty">No tasks yet — add your first one above.</div>`}
+          </div>`).join("") || `<div class="empty">No tasks yet — tap + to add your first one.</div>`}
       </div>
     </section>
   `;
@@ -1451,12 +1485,12 @@ function renderHabits() {
         <div class="proto-section__bar">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
             <h2 style="margin:0;font-size:20px;letter-spacing:-0.02em;">Protocols &amp; Experiments</h2>
+            <button type="button" class="tin-icon-add ${protoFormOpen ? "is-open" : ""}" id="toggleProtoFormBtn" title="${protoFormOpen ? "Close builder" : "New Protocol"}" aria-label="New Protocol">${protoFormOpen ? "×" : "+"}</button>
             <div class="sched-subfilter" role="tablist">
               <button type="button" class="${!protoShowArchived ? "is-active" : ""}" data-proto-tab="active">Active (${activeProtos.length})</button>
               <button type="button" class="${protoShowArchived ? "is-active" : ""}" data-proto-tab="past">Completed${pastProtos.length ? ` (${pastProtos.length})` : ""}</button>
             </div>
           </div>
-          <button type="button" class="btn" id="toggleProtoFormBtn">${protoFormOpen ? "Close builder" : "+ New Protocol"}</button>
         </div>
 
         ${protoFormOpen ? `
@@ -1617,16 +1651,24 @@ function renderFinance() {
       <div class="card"><div class="kpi__label">Net balance</div><div class="kpi__val">${money(income - expense)}</div></div>
       <div class="card"><div class="kpi__label">Transactions</div><div class="kpi__val">${data.finance.length}</div></div>
     </div>
-    <section class="card">
-      <h2>Log transaction</h2>
-      <form class="add-row" id="finForm">
-        <select name="kind"><option value="expense">Expense</option><option value="income">Income</option></select>
-        <input type="number" step="0.01" name="amount" placeholder="Amount" required style="width:130px" />
-        <input class="grow" name="label" placeholder="Description" required />
-        <input name="category" placeholder="Category" value="Personal" style="width:130px" />
-        <input type="date" name="entry_date" value="${data.today}" />
-        <button class="btn" type="submit">Save entry</button>
-      </form>
+    <section class="tin-clean-sec sched-font">
+      <div class="tin-clean-sec__head">
+        <div>
+          <h2>Transactions</h2>
+          <small>${data.finance.length} logged</small>
+        </div>
+        <button type="button" class="tin-icon-add ${finAddOpen ? "is-open" : ""}" data-toggle-fin-add title="${finAddOpen ? "Close" : "Log transaction"}" aria-label="Log transaction">${finAddOpen ? "×" : "+"}</button>
+      </div>
+      ${finAddOpen ? `
+        <form class="add-row tin-inline-add" id="finForm">
+          <select name="kind"><option value="expense">Expense</option><option value="income">Income</option></select>
+          <input type="number" step="0.01" name="amount" placeholder="Amount" required style="width:130px" />
+          <input class="grow" name="label" placeholder="Description" required />
+          <input name="category" placeholder="Category" value="Personal" style="width:130px" />
+          <input type="date" name="entry_date" value="${data.today}" />
+          <button class="btn" type="submit">Save entry</button>
+        </form>
+      ` : ""}
       <div class="item-list">
         ${data.finance.map((f) => `
           <div class="item">
@@ -1636,7 +1678,7 @@ function renderFinance() {
             <span class="pill">${f.entry_date}</span>
             <strong>${money(f.amount)}</strong>
             <button type="button" class="btn-del" data-del-fin="${f.id}">Remove</button>
-          </div>`).join("") || `<div class="empty">No transactions logged yet.</div>`}
+          </div>`).join("") || `<div class="empty">No transactions logged yet — tap + to log one.</div>`}
       </div>
     </section>
   `;
@@ -1894,6 +1936,7 @@ function bind() {
     }));
 
   document.getElementById("cancelEditSched")?.addEventListener("click", () => {
+    schedAddOpen = false;
     editingScheduleId = null;
     prefillTimes = null;
     scheduleError = "";
@@ -1946,6 +1989,7 @@ function bind() {
           scheduleMode = "day";
         }
       }
+      schedAddOpen = false;
       prefillTimes = null;
       await load();
     } catch (err) {
@@ -1987,10 +2031,12 @@ function bind() {
     } else {
       await api("/api/tin/sparks", "POST", payload);
     }
+    sparkAddOpen = false;
     await load();
   });
 
   document.getElementById("cancelEditSpark")?.addEventListener("click", () => {
+    sparkAddOpen = false;
     editingSparkId = null;
     render();
   });
@@ -2298,6 +2344,41 @@ function bind() {
     }));
 
   // Todos, Habits, Goals, Finance, Journal
+  mainView.querySelectorAll("[data-toggle-sched-add]").forEach((el) =>
+    el.addEventListener("click", () => {
+      if (schedAddOpen || editingScheduleId || prefillTimes) {
+        schedAddOpen = false;
+        editingScheduleId = null;
+        prefillTimes = null;
+      } else {
+        schedAddOpen = true;
+      }
+      render();
+      if (schedAddOpen) mainView.querySelector("#scheduleForm input[name='title']")?.focus();
+    }));
+  mainView.querySelectorAll("[data-toggle-spark-add]").forEach((el) =>
+    el.addEventListener("click", () => {
+      if (sparkAddOpen || editingSparkId) {
+        sparkAddOpen = false;
+        editingSparkId = null;
+      } else {
+        sparkAddOpen = true;
+      }
+      render();
+      if (sparkAddOpen) mainView.querySelector("#sparkForm textarea[name='insight']")?.focus();
+    }));
+  mainView.querySelectorAll("[data-toggle-todo-add]").forEach((el) =>
+    el.addEventListener("click", () => {
+      todoAddOpen = !todoAddOpen;
+      render();
+      if (todoAddOpen) mainView.querySelector("#todoForm input[name='title']")?.focus();
+    }));
+  mainView.querySelectorAll("[data-toggle-fin-add]").forEach((el) =>
+    el.addEventListener("click", () => {
+      finAddOpen = !finAddOpen;
+      render();
+      if (finAddOpen) mainView.querySelector("#finForm input[name='amount']")?.focus();
+    }));
   mainView.querySelectorAll("[data-toggle-habit-add]").forEach((el) =>
     el.addEventListener("click", () => {
       habitAddOpen = !habitAddOpen;
@@ -2464,6 +2545,7 @@ function bind() {
 
   document.getElementById("todoForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    todoAddOpen = false;
     const f = Object.fromEntries(new FormData(e.target));
     await api("/api/tin/todos", "POST", f); load();
   });
@@ -2479,6 +2561,7 @@ function bind() {
   });
   document.getElementById("finForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    finAddOpen = false;
     await api("/api/tin/finance", "POST", Object.fromEntries(new FormData(e.target))); load();
   });
 }
