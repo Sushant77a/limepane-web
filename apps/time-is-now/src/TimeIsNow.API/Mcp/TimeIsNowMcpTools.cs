@@ -300,5 +300,5 @@ public sealed class TimeIsNowMcpTools(
             : throw new ArgumentException(
                 $"{paramName} must be one of: {string.Join(", ", Enum.GetNames<T>())}. Got '{value}'.", paramName);
 
-    private static string Json(object value) => JsonSerializer.Serialize(value, JsonOptions);
+    private static string Json(object? value) => JsonSerializer.Serialize(value, JsonOptions);
 }

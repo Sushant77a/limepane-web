@@ -16,6 +16,8 @@ public static class DependencyInjectionExtensions
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
+        AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
+
         var connectionString = configuration.GetConnectionString("TimeIsNow")
             ?? throw new InvalidOperationException(
                 "Connection string 'TimeIsNow' not found. " +
@@ -48,6 +50,16 @@ public static class DependencyInjectionExtensions
         services.AddScoped<IDashboardRepository, DashboardRepository>();
         services.AddScoped<ICategoryModuleRepository, CategoryModuleRepository>();
 
+        var theSystemConn = configuration.GetConnectionString("TheSystem");
+        if (string.IsNullOrWhiteSpace(theSystemConn))
+        {
+            var csb = new Npgsql.NpgsqlConnectionStringBuilder(connectionString) { Database = "the_system" };
+            theSystemConn = csb.ConnectionString;
+        }
+        services.AddSingleton<ITinWorkspaceRepository>(_ => new TinWorkspaceRepository(connectionString));
+        services.AddSingleton<ILifeOsRepository>(_ => new LifeOsRepository(theSystemConn));
+        services.AddSingleton<IHubNotesRepository>(_ => new HubNotesRepository(theSystemConn));
+
         var aiOptions = AiOptions.FromConfiguration(configuration);
         if (aiOptions.IsEnabled)
         {
@@ -66,5 +78,14 @@ public static class DependencyInjectionExtensions
         }
 
         return services;
+    }
+
+    public static async Task ApplyInfrastructureMigrationsAsync(
+        this IServiceProvider services,
+        CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        var database = scope.ServiceProvider.GetRequiredService<TimeIsNowDbContext>();
+        await database.Database.MigrateAsync(cancellationToken);
     }
 }

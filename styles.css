@@ -150,8 +150,11 @@ kbd {
 }
 #projectGrid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(16px, 1.8vw, 28px);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(16px, 1.6vw, 24px);
+}
+@media (max-width: 1160px) and (min-width: 741px) {
+  #projectGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .project {
   border-radius: 25px;

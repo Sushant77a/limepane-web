@@ -42,7 +42,7 @@ function setSaveBadge(status) {
   const el = document.getElementById("saveBadge");
   if (!el) return;
   el.className = `save-pill save-pill--${status}`;
-  el.textContent = status === "saving" ? "◌ Saving…" : status === "offline" ? "○ Saved local" : "● Saved";
+  el.textContent = status === "saving" ? "Saving…" : status === "offline" ? "Local" : "Saved";
 }
 
 function syncToDb(note, immediate = false) {
@@ -177,14 +177,14 @@ function render() {
   root.innerHTML = `
     <aside class="obs-sidebar">
       <div class="obs-side__head">
-        <strong>Vault · ${notes.length}</strong>
+        <strong>Vault <span class="obs-vault-count">${notes.length}</span></strong>
         <div class="obs-side__actions">
           <button type="button" class="obs-btn" id="obsNewFolderBtn" title="Create folder (supports nested paths like DSA/Trees)">+ Folder</button>
-          <button type="button" class="obs-btn obs-btn--green" id="obsNewBtn">+ Note</button>
+          <button type="button" class="obs-btn obs-btn--primary" id="obsNewBtn">+ Note</button>
         </div>
       </div>
       <div class="obs-filter-row">
-        <input type="text" class="obs-search" id="obsFilterInput" placeholder="Filter 100+ notes, folder, #tag…" value="${esc(noteFilter)}" />
+        <input type="text" class="obs-search" id="obsFilterInput" placeholder="Search notes, #tags…" value="${esc(noteFilter)}" />
         <button type="button" class="obs-mini-btn" id="obsCollapseBtn" title="Collapse all folders">⊟</button>
       </div>
       <div class="obs-tree">
@@ -194,62 +194,78 @@ function render() {
 
     <section class="obs-main">
       ${active ? `
-        <div class="obs-toolbar">
-          <input type="text" class="obs-title-input" id="obsTitleInput" value="${esc(active.title)}" aria-label="Note title" />
-          <select class="obs-select" id="obsFolderSelect" aria-label="Folder">
-            ${folderOptions.map((f) => `<option value="${esc(f)}" ${f === active.folder ? "selected" : ""}>${esc(f)}</option>`).join("")}
-          </select>
-          <span class="save-pill save-pill--${saveStatus}" id="saveBadge">${saveStatus === "saving" ? "◌ Saving…" : saveStatus === "offline" ? "○ Saved local" : "● Saved"}</span>
-          <button type="button" class="obs-btn" id="obsSaveBtn" title="Save now (Ctrl+S)">Save</button>
-          <div class="obs-modes">
-            ${[["write", "Write"], ["source", "Markdown"]].map(([m, lbl]) =>
-              `<button type="button" class="obs-mode ${noteMode === m ? "is-active" : ""}" data-note-mode="${m}">${lbl}</button>`
-            ).join("")}
+        <div class="obs-ribbon">
+          <div class="obs-ribbon__left">
+            <select class="obs-select" id="obsFolderSelect" aria-label="Folder">
+              ${folderOptions.map((f) => `<option value="${esc(f)}" ${f === active.folder ? "selected" : ""}>${esc(f)}</option>`).join("")}
+            </select>
+            ${noteMode === "write" ? `
+              <div class="obs-fmtbar" role="toolbar" aria-label="Formatting">
+                <button type="button" class="fmt-btn" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
+                <button type="button" class="fmt-btn" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
+                <button type="button" class="fmt-btn" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
+                <span class="fmt-sep"></span>
+                <button type="button" class="fmt-btn" data-block="H1" title="Heading 1 (# + Space)">H1</button>
+                <button type="button" class="fmt-btn" data-block="H2" title="Heading 2 (## + Space)">H2</button>
+                <button type="button" class="fmt-btn" data-block="P" title="Paragraph">P</button>
+                <span class="fmt-sep"></span>
+                <button type="button" class="fmt-btn" data-cmd="insertUnorderedList" title="Bullet list (- + Space)">List</button>
+                <button type="button" class="fmt-btn" id="fmtCheckBtn" title="Task ([] + Space)">Task</button>
+                <button type="button" class="fmt-btn" data-block="BLOCKQUOTE" title="Quote (> + Space)">Quote</button>
+                <button type="button" class="fmt-btn" id="fmtCodeBtn" title="Code block">Code</button>
+                <button type="button" class="fmt-btn" id="fmtImgBtn" title="Insert image">Image</button>
+                <input type="file" id="fmtImgInput" accept="image/*" hidden />
+                <button type="button" class="fmt-btn fmt-btn--wiki" id="fmtWikiBtn" title="Insert [[Wiki-link]]">[[Link]]</button>
+              </div>
+            ` : ""}
           </div>
-          <button type="button" class="obs-btn" id="obsTemplateBtn">+ Template</button>
-          <button type="button" class="obs-btn" id="obsExportBtn">Export .md</button>
-          <button type="button" class="obs-btn obs-btn--danger" id="obsDeleteBtn">Delete</button>
+
+          <div class="obs-ribbon__right">
+            <span class="save-pill save-pill--${saveStatus}" id="saveBadge">${saveStatus === "saving" ? "Saving…" : saveStatus === "offline" ? "Local" : "Saved"}</span>
+            <div class="obs-modes">
+              ${[["write", "Write"], ["source", "Markdown"]].map(([m, lbl]) =>
+                `<button type="button" class="obs-mode ${noteMode === m ? "is-active" : ""}" data-note-mode="${m}">${lbl}</button>`
+              ).join("")}
+            </div>
+            <details class="obs-more">
+              <summary title="More note actions">⋯</summary>
+              <div class="obs-more__menu">
+                <button type="button" id="obsSaveBtn">Save now (Ctrl+S)</button>
+                <button type="button" id="obsTemplateBtn">Insert study template</button>
+                <button type="button" id="obsExportBtn">Export .md</button>
+                <button type="button" class="is-danger" id="obsDeleteBtn">Delete note</button>
+              </div>
+            </details>
+          </div>
         </div>
-        ${noteMode === "write" ? `
-          <div class="obs-fmtbar" role="toolbar" aria-label="Formatting toolbar">
-            <button type="button" class="fmt-btn" data-cmd="bold" title="Bold (Ctrl+B)"><b>B</b></button>
-            <button type="button" class="fmt-btn" data-cmd="italic" title="Italic (Ctrl+I)"><i>I</i></button>
-            <button type="button" class="fmt-btn" data-cmd="underline" title="Underline (Ctrl+U)"><u>U</u></button>
-            <span class="fmt-sep"></span>
-            <button type="button" class="fmt-btn" data-block="H1" title="Toggle line as Heading 1 (shortcut: # + Space)">H1</button>
-            <button type="button" class="fmt-btn" data-block="H2" title="Toggle line as Heading 2 (shortcut: ## + Space)">H2</button>
-            <button type="button" class="fmt-btn" data-block="P" title="Normal paragraph">P</button>
-            <span class="fmt-sep"></span>
-            <button type="button" class="fmt-btn" data-cmd="insertUnorderedList" title="Bullet list (shortcut: - + Space)">• List</button>
-            <button type="button" class="fmt-btn" id="fmtCheckBtn" title="Task checkbox (shortcut: [] + Space)">☐ Task</button>
-            <button type="button" class="fmt-btn" data-block="BLOCKQUOTE" title="Toggle quote (shortcut: > + Space)">❝ Quote</button>
-            <button type="button" class="fmt-btn" id="fmtCodeBtn" title="Code block (Ctrl+Enter exits)">&lt;/&gt; Code</button>
-            <button type="button" class="fmt-btn" id="fmtImgBtn" title="Upload, paste (Ctrl+V), or drop image">Image</button>
-            <input type="file" id="fmtImgInput" accept="image/*" hidden />
-            <button type="button" class="fmt-btn fmt-btn--wiki" id="fmtWikiBtn" title="Insert [[Wiki-link]]">[[Link]]</button>
+
+        <div class="obs-editor-scroll">
+          <div class="obs-page">
+            <input type="text" class="obs-title-input" id="obsTitleInput" value="${esc(active.title)}" placeholder="Untitled note" aria-label="Note title" />
+            ${noteMode === "write"
+              ? `<article class="obs-wysiwyg" id="obsWysiwyg" contenteditable="true" spellcheck="true">${active.html || renderMarkdown(active.content)}</article>`
+              : `<textarea class="obs-editor" id="obsEditor" placeholder="# Heading, **bold**, - [ ] task, [[Wiki-link]]">${esc(active.content)}</textarea>`}
           </div>
-          <div class="obs-editor-scroll">
-            <article class="obs-wysiwyg" id="obsWysiwyg" contenteditable="true" spellcheck="true">${active.html || renderMarkdown(active.content)}</article>
-          </div>
-        ` : `<textarea class="obs-editor" id="obsEditor" placeholder="# Heading, **bold**, - [ ] task, [[Wiki-link]]">${esc(active.content)}</textarea>`}
-      ` : `<div class="obs-empty" style="padding:24px">Click <strong>+ Note</strong> to create a note.</div>`}
+        </div>
+      ` : `<div class="obs-empty" style="padding:36px">Click <strong>+ Note</strong> to start writing.</div>`}
     </section>
 
     <aside class="obs-right">
-      <div class="obs-panel"><div class="obs-panel__head">GRAPH VIEW</div>${renderNotesGraphSVG(notes, activeNoteId)}</div>
+      <div class="obs-panel"><div class="obs-panel__head">Note graph</div>${renderNotesGraphSVG(notes, activeNoteId)}</div>
       <div class="obs-panel">
-        <div class="obs-panel__head">BACKLINKS (${backlinks.length})</div>
+        <div class="obs-panel__head">Backlinks <span>${backlinks.length}</span></div>
         ${backlinks.map((b) => `<button type="button" class="obs-link-row" data-open-note="${esc(b.id)}">← ${esc(b.title)}</button>`).join("") || `<p class="obs-empty-sm">No notes link here yet.</p>`}
       </div>
       <div class="obs-panel">
-        <div class="obs-panel__head">OUTGOING LINKS (${outgoing.length})</div>
-        ${outgoing.map((w) => `<button type="button" class="obs-link-row" data-wiki="${esc(w)}">→ [[${esc(w)}]]</button>`).join("") || `<p class="obs-empty-sm">Type [[Topic]] to link.</p>`}
+        <div class="obs-panel__head">Outgoing <span>${outgoing.length}</span></div>
+        ${outgoing.map((w) => `<button type="button" class="obs-link-row" data-wiki="${esc(w)}">→ [[${esc(w)}]]</button>`).join("") || `<p class="obs-empty-sm">Type [[Topic]] to connect notes.</p>`}
       </div>
       <div class="obs-panel obs-tips">
-        <div class="obs-panel__head">SHORTCUTS</div>
-        <div><code># </code> H1 · <code>## </code> H2 · <code>- </code> List</div>
-        <div><code>[] </code> Task · <code>&gt; </code> Quote · <code>Ctrl+S</code> Save</div>
-        <div><code>Ctrl+Enter</code> exits code block</div>
+        <div class="obs-panel__head">Shortcuts</div>
+        <div><code>#</code> Heading 1 &nbsp; <code>##</code> Heading 2</div>
+        <div><code>-</code> List &nbsp; <code>[]</code> Task &nbsp; <code>&gt;</code> Quote</div>
+        <div><code>Ctrl+S</code> Save note</div>
+        <div><code>Ctrl+Enter</code> Exit code block</div>
       </div>
     </aside>
   `;
@@ -662,20 +678,18 @@ window.addEventListener("keydown", (e) => {
 
 render();
 
-// Honest auth badge (never shows "Signed in" on 401!)
+// Honest auth avatar
 fetch("/api/auth/refresh", { method: "POST", credentials: "include" })
   .then((r) => (r.ok ? r.json() : null))
   .then((j) => {
     const u = j?.data?.user;
-    if (u) {
-      userBadge.textContent = `● ${u.displayName || u.email}`;
-    } else {
-      userBadge.textContent = "○ Local mode";
-      userBadge.style.color = "var(--muted)";
-      userBadge.style.borderColor = "var(--line)";
+    if (u && userBadge) {
+      const name = u.displayName || u.email || "S";
+      userBadge.textContent = String(name).trim().charAt(0).toUpperCase();
+      userBadge.title = `Signed in as ${name}`;
     }
   })
-  .catch(() => { userBadge.textContent = "○ Local mode"; });
+  .catch(() => {});
 
 fetch("/api/notes")
   .then((r) => (r.ok ? r.json() : null))

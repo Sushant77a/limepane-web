@@ -1,0 +1,233 @@
+/* LimePane Unified Studio System — Exact Main Hub DNA (Daylight Studio + Warm Graphite) */
+:root {
+  color-scheme: light;
+  --lp-bg: #f8f8f4;
+  --lp-surface: #ffffff;
+  --lp-surface-2: #eff0ea;
+  --lp-surface-3: #e5e7df;
+  --lp-ink: #20231f;
+  --lp-ink-2: #4b5149;
+  --lp-muted: #63665e;
+  --lp-edge: #dedfd8;
+  --lp-edge-strong: #c5c7be;
+  --lp-accent: #c9ff45;
+  --lp-accent-ink: #171a14;
+  --lp-accent-text: #1f5a49;
+  --lp-accent-soft: rgba(31, 90, 73, 0.1);
+  --lp-accent-border: rgba(31, 90, 73, 0.24);
+  --lp-violet: #5c3fa3;
+  --lp-violet-bg: rgba(92, 63, 163, 0.11);
+  --lp-sky: #146482;
+  --lp-sky-bg: rgba(20, 100, 130, 0.11);
+  --lp-coral: #b8432e;
+  --lp-coral-bg: rgba(184, 67, 46, 0.11);
+  --lp-emerald: #1d6b48;
+  --lp-emerald-bg: rgba(29, 107, 72, 0.11);
+  --lp-amber: #966010;
+
+  /* Exact Main Hub borderless pastel washes: color-mix(in srgb, accent 20%, #fff) */
+  --lp-wash-lime: color-mix(in srgb, #c9ff45 22%, #ffffff);
+  --lp-wash-violet: color-mix(in srgb, #c4adfb 22%, #ffffff);
+  --lp-wash-sky: color-mix(in srgb, #7de3ff 22%, #ffffff);
+  --lp-wash-peach: color-mix(in srgb, #ffb088 24%, #ffffff);
+  --lp-wash-mint: color-mix(in srgb, #6be6a8 22%, #ffffff);
+  --lp-wash-stone: #eff0ea;
+
+  --lp-font: "Space Grotesk", system-ui, -apple-system, sans-serif;
+  --lp-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+:root[data-lp-theme="dark"] {
+  color-scheme: dark;
+  --lp-bg: #131514;
+  --lp-surface: #1b1e1d;
+  --lp-surface-2: #222624;
+  --lp-surface-3: #2b302e;
+  --lp-ink: #f0f2ed;
+  --lp-ink-2: #b9bfb6;
+  --lp-muted: #858c84;
+  --lp-edge: #2b302e;
+  --lp-edge-strong: #3d4441;
+  --lp-accent: #c9ff45;
+  --lp-accent-ink: #121708;
+  --lp-accent-text: #c9ff45;
+  --lp-accent-soft: rgba(201, 255, 69, 0.13);
+  --lp-accent-border: rgba(201, 255, 69, 0.32);
+  --lp-violet: #cbb6fc;
+  --lp-violet-bg: rgba(203, 182, 252, 0.14);
+  --lp-sky: #84e5ff;
+  --lp-sky-bg: rgba(132, 229, 255, 0.14);
+  --lp-coral: #ffa18d;
+  --lp-coral-bg: rgba(255, 161, 141, 0.14);
+  --lp-emerald: #6ee7b7;
+  --lp-emerald-bg: rgba(110, 231, 183, 0.14);
+  --lp-amber: #fcd34d;
+
+  --lp-wash-lime: color-mix(in srgb, #c9ff45 11%, #1b1e1d);
+  --lp-wash-violet: color-mix(in srgb, #c4adfb 12%, #1b1e1d);
+  --lp-wash-sky: color-mix(in srgb, #7de3ff 12%, #1b1e1d);
+  --lp-wash-peach: color-mix(in srgb, #ffb088 12%, #1b1e1d);
+  --lp-wash-mint: color-mix(in srgb, #6be6a8 11%, #1b1e1d);
+  --lp-wash-stone: #1b1e1d;
+}
+
+/* ── Shared Main-Hub Header (92px height, min(89%, 1340px) width) ── */
+.lp-wrap {
+  width: min(89%, 1340px);
+  margin: 0 auto;
+}
+
+.lp-header {
+  width: min(89%, 1340px);
+  margin: 0 auto;
+  min-height: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  border-bottom: 1px solid var(--lp-edge);
+}
+
+.lp-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--lp-ink);
+  text-decoration: none;
+  font-size: 23px;
+  font-weight: 700;
+  letter-spacing: -0.055em;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.lp-brand img {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+.lp-brand__sep {
+  color: var(--lp-edge-strong);
+  font-weight: 400;
+  margin: 0 1px;
+}
+.lp-brand__sub {
+  font-weight: 500;
+  color: var(--lp-muted);
+}
+.lp-brand:hover .lp-brand__sub {
+  color: var(--lp-ink);
+}
+
+.lp-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 15px;
+  background: var(--lp-surface);
+  border: 1px solid var(--lp-edge);
+}
+.lp-nav button {
+  min-height: 36px;
+  padding: 0 11.5px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--lp-muted);
+  font: 600 13.6px var(--lp-font);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 0.16s, background 0.16s;
+}
+.lp-nav button:hover {
+  color: var(--lp-ink);
+}
+.lp-nav button.is-active {
+  background: var(--lp-accent);
+  color: var(--lp-accent-ink);
+}
+
+.lp-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.lp-ghost-btn,
+.lp-theme-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: 12px;
+  border: 1px solid var(--lp-edge);
+  background: transparent;
+  color: var(--lp-ink-2);
+  font: 500 14px var(--lp-font);
+  white-space: nowrap;
+  flex-shrink: 0;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+.lp-ghost-btn:hover,
+.lp-theme-btn:hover {
+  background: var(--lp-surface-2);
+  color: var(--lp-ink);
+}
+
+.lp-avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--lp-ink);
+  color: var(--lp-bg);
+  display: grid;
+  place-items: center;
+  font: 600 15px var(--lp-font);
+  flex-shrink: 0;
+  user-select: none;
+}
+
+/* ── Shared Main-Hub Monumental Hero Heading ── */
+.lp-hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 24px;
+  margin: clamp(38px, 6.5vh, 76px) 0 clamp(26px, 4.2vh, 48px);
+}
+.lp-hero h1 {
+  margin: 0;
+  font-weight: 500;
+  font-size: clamp(44px, 5.4vw, 82px);
+  line-height: 1;
+  letter-spacing: -0.072em;
+}
+.lp-hero__meta {
+  text-align: right;
+  font-size: 15px;
+  color: var(--lp-muted);
+  flex-shrink: 0;
+}
+.lp-hero__big {
+  display: block;
+  color: var(--lp-ink);
+  font-size: 27px;
+  letter-spacing: -0.045em;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+@media (max-width: 960px) {
+  .lp-header, .lp-wrap { width: 92%; }
+  .lp-header { flex-wrap: wrap; padding: 14px 0; min-height: auto; }
+  .lp-nav { order: 3; width: 100%; justify-content: flex-start; overflow-x: auto; }
+  .lp-hero { flex-direction: column; align-items: flex-start; gap: 10px; margin: 24px 0 26px; }
+  .lp-hero__meta { text-align: left; }
+}

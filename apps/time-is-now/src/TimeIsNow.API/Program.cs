@@ -2,8 +2,9 @@ using System.Text;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.IdentityModel.Tokens;
 using ModelContextProtocol.AspNetCore;
 using TimeIsNow.API.Extensions;
@@ -15,10 +16,7 @@ using TimeIsNow.Application.Common.Constants;
 using TimeIsNow.Application.Common.ResponseWrappers;
 using TimeIsNow.Application.Interfaces.Security;
 using TimeIsNow.Infrastructure;
-using TimeIsNow.Infrastructure.Data;
 using TimeIsNow.Infrastructure.Security;
-
-AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -85,9 +83,7 @@ var app = builder.Build();
 
 if (app.Configuration.GetValue<bool>("ApplyMigrations"))
 {
-    await using var scope = app.Services.CreateAsyncScope();
-    var database = scope.ServiceProvider.GetRequiredService<TimeIsNowDbContext>();
-    await database.Database.MigrateAsync();
+    await app.Services.ApplyInfrastructureMigrationsAsync();
 }
 
 app.UseExceptionHandler();
@@ -111,6 +107,76 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseRouting();
+
+// Block dotfiles (/.env, /.git, etc.)
+app.Use(async (context, next) =>
+{
+    var segments = (context.Request.Path.Value ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
+    if (segments.Any(s => s.StartsWith('.')))
+    {
+        context.Response.StatusCode = StatusCodes.Status404NotFound;
+        return;
+    }
+    await next();
+});
+
+// Serve LimePane Web Hub & bundled static apps directly from WEB_ROOT (/app)
+var webRoot = app.Configuration["WEB_ROOT"] ?? Environment.GetEnvironmentVariable("WEB_ROOT");
+if (!string.IsNullOrWhiteSpace(webRoot) && Directory.Exists(webRoot))
+{
+    var mimeProvider = new FileExtensionContentTypeProvider();
+    mimeProvider.Mappings[".webp"] = "image/webp";
+    mimeProvider.Mappings[".svg"] = "image/svg+xml";
+    mimeProvider.Mappings[".mp3"] = "audio/mpeg";
+    mimeProvider.Mappings[".mp4"] = "video/mp4";
+
+    void MapApp(string prefix, string subPath)
+    {
+        var dir = Path.Combine(webRoot, subPath);
+        if (!Directory.Exists(dir)) return;
+        app.Use(async (ctx, next) =>
+        {
+            if (ctx.Request.Path.Equals(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                ctx.Response.Redirect(prefix + "/");
+                return;
+            }
+            await next();
+        });
+        var fp = new PhysicalFileProvider(dir);
+        app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = fp, RequestPath = prefix });
+        app.UseStaticFiles(new StaticFileOptions
+        {
+            FileProvider = fp,
+            RequestPath = prefix,
+            ContentTypeProvider = mimeProvider,
+            OnPrepareResponse = r => r.Context.Response.Headers.CacheControl = "no-cache",
+        });
+    }
+
+    MapApp("/time-is-now", Path.Combine("apps", "time-is-now-v2"));
+    MapApp("/notes", Path.Combine("apps", "notes"));
+    MapApp("/life-os", Path.Combine("apps", "life-os"));
+
+    var uploadsDir = app.Configuration["UPLOADS_DIR"] ?? Environment.GetEnvironmentVariable("UPLOADS_DIR") ?? "/uploads";
+    Directory.CreateDirectory(uploadsDir);
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = new PhysicalFileProvider(uploadsDir),
+        RequestPath = "/uploads",
+        ContentTypeProvider = mimeProvider,
+        OnPrepareResponse = r => r.Context.Response.Headers.CacheControl = "public, max-age=86400",
+    });
+
+    var rootFp = new PhysicalFileProvider(webRoot);
+    app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = rootFp });
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = rootFp,
+        ContentTypeProvider = mimeProvider,
+        OnPrepareResponse = r => r.Context.Response.Headers.CacheControl = "no-cache",
+    });
+}
 
 app.UseConfiguredCors(corsOrigins);
 

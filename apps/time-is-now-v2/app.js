@@ -1,9 +1,90 @@
 const mainView = document.getElementById("mainView");
-const todayLabel = document.getElementById("todayLabel");
+const heroTitle = document.getElementById("heroTitle");
 const userBadge = document.getElementById("userBadge");
+
+const TAB_TITLES = {
+  today: "Today",
+  schedule: "Daily Schedule",
+  sparks: "Sparks",
+  todos: "Todos",
+  habits: "Habits & Goals",
+  finance: "Finance",
+  journal: "Journal",
+};
+
+const SPARK_LENSES = [
+  ["Mindset", "Mindset"],
+  ["Engineering", "Engineering & Craft"],
+  ["Health", "Health & Focus"],
+  ["People", "People & Life"],
+  ["Idea", "Project Idea"],
+];
+
+const JOURNAL_COLORS = [
+  ["amber", "Warm"],
+  ["sage", "Calm"],
+  ["sky", "Clear"],
+  ["lavender", "Reflective"],
+  ["peach", "Hopeful"],
+  ["rose", "Tender"],
+];
+
+const RECURRENCE_LABELS = {
+  daily: "Every day",
+  weekdays: "Mon – Fri",
+  weekends: "Sat & Sun",
+  mon_wed: "Mon & Wed",
+  tue_thu: "Tue & Thu",
+  mon: "Mondays",
+  tue: "Tuesdays",
+  wed: "Wednesdays",
+  thu: "Thursdays",
+  fri: "Fridays",
+  sat: "Saturdays",
+  sun: "Sundays",
+  custom: "Custom days",
+  once: "One-off",
+};
+
+const ISO_DAY_SHORT = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+const RECURRENCE_OPTIONS = [
+  ["daily", "Every day"],
+  ["weekdays", "Weekdays (Mon–Fri)"],
+  ["weekends", "Weekends (Sat & Sun)"],
+  ["mon_wed", "Mon & Wed"],
+  ["tue_thu", "Tue & Thu"],
+  ["mon", "Mondays"],
+  ["tue", "Tuesdays"],
+  ["wed", "Wednesdays"],
+  ["thu", "Thursdays"],
+  ["fri", "Fridays"],
+  ["sat", "Saturdays"],
+  ["sun", "Sundays"],
+  ["custom", "Custom days…"],
+  ["once", "Specific date only"],
+];
+
+const DAY_START_MIN = 5 * 60; // 5:00 am wake-to-sleep day boundary
 
 let tab = "today";
 let data = null;
+let selectedDate = null; // YYYY-MM-DD for Schedule tab
+let scheduleMode = "day"; // "day" | "tpl_weekdays" | "tpl_sat" | "tpl_sun"
+let weekdayFilter = "all"; // "all" | "mon" | "tue" | "wed" | "thu" | "fri"
+let editingScheduleId = null;
+let editScope = "day"; // "day" (override only viewDate) | "template" (update recurring rule)
+let prefillTimes = null; // { start_time, end_time }
+let scheduleError = "";
+let sparkLensFilter = "all"; // "all" | lens name
+let sparkSort = "recent"; // "recent" | "rating"
+let sparkSearch = "";
+let sparkShuffleOffset = 0;
+let editingSparkId = null;
+let sparkToast = "";
+let journalSearch = "";
+let journalFilter = "all"; // "all" | "fav"
+let journalEditor = null; // null | { id: number|null, title, content, entry_date, mood, energy, card_color }
 let currentUser = { id: 1, displayName: "Sushant" };
 
 try {
@@ -18,7 +99,16 @@ async function api(url, method = "GET", body = null) {
   };
   if (body) opts.body = JSON.stringify(body);
   const r = await fetch(url, opts);
-  if (!r.ok) throw new Error(await r.text());
+  if (!r.ok) {
+    let msg = "";
+    try {
+      const j = await r.json();
+      msg = j?.error || "";
+    } catch {
+      msg = await r.text();
+    }
+    throw new Error(msg || `Request failed (${r.status})`);
+  }
   return r.json();
 }
 
@@ -30,79 +120,855 @@ async function hydrateUser() {
       if (j?.data?.user?.id) currentUser = j.data.user;
     }
   } catch { /* fallback to user 1 */ }
-  userBadge.textContent = `● ${currentUser.displayName || currentUser.email || "User #" + currentUser.id}`;
+  const name = currentUser.displayName || currentUser.email || "S";
+  userBadge.textContent = String(name).trim().charAt(0).toUpperCase();
+  userBadge.title = `Signed in as ${name}`;
+}
+
+function localTodayIso() {
+  const d = new Date();
+  const yy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, "0");
+  const dd = String(d.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
 }
 
 async function load() {
-  data = await api("/api/tin/overview");
-  todayLabel.textContent = data.today;
+  const todayIso = localTodayIso();
+  if (!selectedDate) selectedDate = todayIso;
+  const params = new URLSearchParams({ today: todayIso, date: selectedDate });
+  data = await api(`/api/tin/overview?${params.toString()}`);
   render();
 }
 
-const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const money = (n) => "₹" + Number(n || 0).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+
+function toMin(hhmm) {
+  if (!hhmm || !hhmm.includes(":")) return 0;
+  const [h, m] = hhmm.split(":").map(Number);
+  return h * 60 + m;
+}
+
+function fromMin(mins) {
+  const norm = ((mins % 1440) + 1440) % 1440;
+  const h = String(Math.floor(norm / 60)).padStart(2, "0");
+  const m = String(norm % 60).padStart(2, "0");
+  return `${h}:${m}`;
+}
+
+function toCycleMin(hhmm) {
+  const m = toMin(hhmm);
+  return m < DAY_START_MIN ? m + 1440 : m;
+}
+
+function blockSpan(start_time, end_time) {
+  const s = toCycleMin(start_time);
+  let e = toCycleMin(end_time);
+  if (e <= s) e += 1440;
+  return { s, e, dur: e - s };
+}
+
+function fmtTime12(hhmm) {
+  if (!hhmm || !hhmm.includes(":")) return hhmm || "";
+  const [h, m] = hhmm.split(":").map(Number);
+  const period = h >= 12 ? "pm" : "am";
+  const h12 = h % 12 || 12;
+  return `${h12}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+function fmtRange12(start_time, end_time) {
+  return `${fmtTime12(start_time)} – ${fmtTime12(end_time)}`;
+}
+
+function nowCycleMinutes() {
+  const d = new Date();
+  const raw = d.getHours() * 60 + d.getMinutes();
+  return raw < DAY_START_MIN ? raw + 1440 : raw;
+}
+
+function nowMinutes() {
+  const d = new Date();
+  return d.getHours() * 60 + d.getMinutes();
+}
+
+function fmtDuration(mins) {
+  if (mins <= 0) return "0m";
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  if (h && m) return `${h}h ${m}m`;
+  return h ? `${h}h` : `${m}m`;
+}
+
+function shiftIsoDate(iso, deltaDays) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d + deltaDays);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function fmtDateLabel(iso, todayIso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  const label = dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+  if (iso === todayIso) return `${label} · Today`;
+  if (iso === shiftIsoDate(todayIso, 1)) return `${label} · Tomorrow`;
+  if (iso === shiftIsoDate(todayIso, -1)) return `${label} · Yesterday`;
+  return label;
+}
+
+function fmtShortDate(iso) {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
+function formatRecurrenceLabel(item, viewDate) {
+  if (item.recurrence === "once") return `Custom · ${fmtShortDate(item.specific_date || viewDate)}`;
+  if (item.recurrence === "custom" && Array.isArray(item.days_of_week) && item.days_of_week.length) {
+    return item.days_of_week.map((d) => ISO_DAY_SHORT[d] || "").filter(Boolean).join(", ");
+  }
+  return RECURRENCE_LABELS[item.recurrence] || "Every day";
+}
+
+function filterTemplateRoutines(routines, mode, wdFilter) {
+  const hasAny = (r, targets) => Array.isArray(r.days_of_week) && r.days_of_week.some((d) => targets.includes(Number(d)));
+  if (mode === "tpl_sat") {
+    return routines.filter((r) => ["sat", "weekends", "daily"].includes(r.recurrence) || hasAny(r, [6]));
+  }
+  if (mode === "tpl_sun") {
+    return routines.filter((r) => ["sun", "weekends", "daily"].includes(r.recurrence) || hasAny(r, [7]));
+  }
+  const dayNum = { all: [1, 2, 3, 4, 5], mon: [1], tue: [2], wed: [3], thu: [4], fri: [5] }[wdFilter] || [1, 2, 3, 4, 5];
+  const weekdayRecs = {
+    all: ["weekdays", "mon_wed", "tue_thu", "mon", "tue", "wed", "thu", "fri", "daily"],
+    mon: ["weekdays", "mon_wed", "mon", "daily"],
+    tue: ["weekdays", "tue_thu", "tue", "daily"],
+    wed: ["weekdays", "mon_wed", "wed", "daily"],
+    thu: ["weekdays", "tue_thu", "thu", "daily"],
+    fri: ["weekdays", "fri", "daily"],
+  };
+  const allowed = weekdayRecs[wdFilter] || weekdayRecs.all;
+  return routines.filter((r) => allowed.includes(r.recurrence) || hasAny(r, dayNum));
+}
+
+function defaultRecurrenceForMode(mode, wdFilter) {
+  if (mode === "tpl_sat") return "sat";
+  if (mode === "tpl_sun") return "sun";
+  if (mode === "tpl_weekdays") {
+    return wdFilter && wdFilter !== "all" ? wdFilter : "weekdays";
+  }
+  return "once"; // In Per-day view, new blocks default to that specific date!
+}
+
+function categoryPillClass(cat) {
+  const k = String(cat || "").toLowerCase();
+  if (k === "focus") return "pill pill--focus";
+  if (k === "work") return "pill pill--work";
+  if (k === "study") return "pill pill--study";
+  if (k === "health") return "pill pill--health";
+  return "pill";
+}
+
+function lensKey(lens) {
+  const k = String(lens || "mindset").toLowerCase();
+  return ["mindset", "engineering", "health", "people", "idea"].includes(k) ? k : "mindset";
+}
+
+function lensCardWashClass(lens) {
+  const map = {
+    mindset: "card--peach",
+    engineering: "card--sky",
+    health: "card--mint",
+    people: "card--violet",
+    idea: "card--lime",
+  };
+  return map[lensKey(lens)] || "card--peach";
+}
+
+function lensPillClass(lens) {
+  const k = lensKey(lens);
+  if (k === "mindset") return "pill pill--mindset";
+  if (k === "engineering") return "pill pill--engineering";
+  if (k === "health") return "pill pill--health";
+  if (k === "people") return "pill pill--people";
+  if (k === "idea") return "pill pill--idea";
+  return "pill";
+}
+
+function pickRecallSpark(sparks, todayIso, offset = 0) {
+  if (!sparks || sparks.length === 0) return null;
+  // Prioritize sparks not yet recalled today, weighted by higher importance (10 -> 1) and fewer recalls
+  const pool = [...sparks].sort((a, b) => {
+    const aToday = a.last_recalled_at === todayIso ? 1 : 0;
+    const bToday = b.last_recalled_at === todayIso ? 1 : 0;
+    if (aToday !== bToday) return aToday - bToday;
+    const impDiff = Number(b.importance || 7) - Number(a.importance || 7);
+    if (impDiff !== 0) return impDiff;
+    if ((a.recall_count || 0) !== (b.recall_count || 0)) return (a.recall_count || 0) - (b.recall_count || 0);
+    return b.id - a.id;
+  });
+  const daySeed = todayIso.split("-").reduce((acc, n) => acc + Number(n), 0);
+  const idx = ((daySeed + offset) % pool.length + pool.length) % pool.length;
+  return pool[idx];
+}
+
+function renderRateSelect(spark) {
+  const imp = Number(spark.importance || 7);
+  return `
+    <select class="spark-rate ${imp >= 9 ? "is-high" : ""}" data-rate-spark="${spark.id}" title="Importance rating (1–10)" aria-label="Importance rating">
+      ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) =>
+        `<option value="${n}" ${imp === n ? "selected" : ""}>${n}/10</option>`
+      ).join("")}
+    </select>
+  `;
+}
+
+function suggestDefaultTimes(items) {
+  if (prefillTimes) return prefillTimes;
+  if (items && items.length > 0) {
+    const lastEnd = toMin(items[items.length - 1].end_time);
+    if (lastEnd <= 22 * 60 + 55) {
+      return { start_time: fromMin(lastEnd), end_time: fromMin(Math.min(23 * 60 + 59, lastEnd + 60)) };
+    }
+  }
+  const rounded = Math.min(22 * 60 + 30, Math.ceil(nowMinutes() / 30) * 30);
+  const start = rounded < 6 * 60 ? 9 * 60 : rounded;
+  return { start_time: fromMin(start), end_time: fromMin(start + 60) };
+}
+
+function buildWeekDays(anchorIso) {
+  const [y, m, d] = anchorIso.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  // Anchor 7-day strip starting on anchor's Monday — except when anchor is Sunday and equals today,
+  // show Sun..Sat upcoming 7 days OR Mon..Sun? Showing Sun(Today) + Mon..Sat when anchor is today's Sunday,
+  // or standard Mon..Sun of anchor's week? Wait: standard Mon..Sun is clean, OR 7 days starting Monday of upcoming week!
+  // Even better: standard Mon..Sun of anchor's ISO week, unless anchor == today and today is Sunday, where showing Sun 27..Sat 2 lets you preview the entire upcoming week in 1 click!
+  const dow = dt.getDay(); // 0=Sun..6=Sat
+  const offsetToMon = dow === 0 ? 0 : 1 - dow;
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const iso = shiftIsoDate(anchorIso, offsetToMon + i);
+    const [yy, mm, dd] = iso.split("-").map(Number);
+    const cur = new Date(yy, mm - 1, dd);
+    days.push({
+      iso,
+      dow: cur.toLocaleDateString("en-US", { weekday: "short" }),
+      num: dd,
+    });
+  }
+  return days;
+}
+
+function computeLiveState(items) {
+  const nowC = nowCycleMinutes();
+  let active = null;
+  let next = null;
+  for (const it of items) {
+    if (it.status === "done" || it.status === "skipped") continue;
+    const { s, e, dur } = blockSpan(it.start_time, it.end_time);
+    if (nowC >= s && nowC < e) {
+      const elapsed = nowC - s;
+      const total = Math.max(1, dur);
+      active = {
+        item: it,
+        pct: Math.min(100, Math.max(2, Math.round((elapsed / total) * 100))),
+        remMin: e - nowC,
+      };
+      break;
+    }
+    if (s > nowC && !next) {
+      next = { item: it, untilMin: s - nowC };
+    }
+  }
+  return { nowC, active, next };
+}
 
 function renderToday() {
   const openTodos = data.todos.filter((t) => !t.is_done);
   const doneHabits = data.habits.filter((h) => h.done_today).length;
   const income = data.finance.filter((f) => f.kind === "income").reduce((s, f) => s + f.amount, 0);
   const expense = data.finance.filter((f) => f.kind === "expense").reduce((s, f) => s + f.amount, 0);
+  const todaySched = data.schedule || [];
+  const activeSched = todaySched.filter((s) => s.status !== "skipped");
+  const doneSched = todaySched.filter((s) => s.status === "done").length;
+  const { active, next } = computeLiveState(todaySched);
+
   return `
     <div class="kpi-row">
-      <div class="card"><div class="kpi__label">OPEN TODOS</div><div class="kpi__val">${openTodos.length}</div></div>
-      <div class="card"><div class="kpi__label">HABITS TODAY</div><div class="kpi__val lime">${doneHabits} / ${data.habits.length}</div></div>
-      <div class="card"><div class="kpi__label">INCOME</div><div class="kpi__val">${money(income)}</div></div>
-      <div class="card"><div class="kpi__label">EXPENSE</div><div class="kpi__val" style="color:var(--coral)">${money(expense)}</div></div>
+      <div class="card" data-jump-tab="schedule">
+        <span class="kpi__arrow" aria-hidden="true">↗</span>
+        <div class="kpi__label">Schedule today</div>
+        <div class="kpi__val">${doneSched} / ${activeSched.length}</div>
+      </div>
+      <div class="card" data-jump-tab="todos">
+        <span class="kpi__arrow" aria-hidden="true">↗</span>
+        <div class="kpi__label">Open todos</div>
+        <div class="kpi__val">${openTodos.length}</div>
+      </div>
+      <div class="card" data-jump-tab="habits">
+        <span class="kpi__arrow" aria-hidden="true">↗</span>
+        <div class="kpi__label">Habits today</div>
+        <div class="kpi__val">${doneHabits} / ${data.habits.length}</div>
+      </div>
+      <div class="card" data-jump-tab="finance">
+        <span class="kpi__arrow" aria-hidden="true">↗</span>
+        <div class="kpi__label">Net balance</div>
+        <div class="kpi__val">${money(income - expense)}</div>
+      </div>
     </div>
+
+    <section class="card card--sky sched-font">
+      <h2>
+        <span>Today’s schedule</span>
+        <button type="button" class="link-btn" data-jump-tab="schedule">Open schedule ↗</button>
+      </h2>
+      ${active ? `
+        <div style="margin-bottom:14px;padding:14px 18px;border-radius:16px;background:var(--lp-surface);">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span class="sched-live-tag"><span class="sched-pulse"></span>Right now · ${fmtDuration(active.remMin)} left</span>
+            <span class="sched-block__range">${fmtRange12(active.item.start_time, active.item.end_time)}</span>
+          </div>
+          <div style="font-size:18px;font-weight:600;letter-spacing:-0.025em;margin:6px 0 10px;">${esc(active.item.title)}</div>
+          <div class="sched-progress"><i style="width:${active.pct}%"></i></div>
+        </div>
+      ` : next ? `
+        <div style="margin-bottom:12px;font-size:14px;color:var(--lp-ink-2);font-weight:500;">
+          Up next in ${fmtDuration(next.untilMin)}: <strong>${esc(next.item.title)}</strong> (${fmtRange12(next.item.start_time, next.item.end_time)})
+        </div>
+      ` : ""}
+      <div class="sched-timeline">
+        ${todaySched.map((s) => {
+          const isNow = active && active.item.id === s.id;
+          const { dur } = blockSpan(s.start_time, s.end_time);
+          return `
+            <div class="sched-block ${isNow ? "is-now" : ""} ${s.status === "done" ? "is-done" : ""} ${s.status === "skipped" ? "is-skipped" : ""}">
+              <input type="checkbox" data-toggle-sched="${s.id}" data-sched-date="${data.today}" ${s.status === "done" ? "checked" : ""} />
+              <div class="sched-block__when">
+                <span class="sched-block__range">${fmtRange12(s.start_time, s.end_time)}</span>
+                <span class="sched-block__dur">${fmtDuration(dur)}</span>
+              </div>
+              <div class="sched-block__body">
+                <div class="sched-block__head">
+                  <span class="sched-block__title">${esc(s.title)}</span>
+                  ${isNow ? `<span class="pill pill--now">Now</span>` : ""}
+                  ${s.status === "skipped" ? `<span class="pill">Skipped</span>` : ""}
+                </div>
+                ${s.notes ? `<div class="sched-block__notes">${esc(s.notes)}</div>` : ""}
+              </div>
+              <div class="sched-block__meta">
+                <span class="${categoryPillClass(s.category)}">${esc(s.category)}</span>
+                <span class="pill">${RECURRENCE_LABELS[s.recurrence] || "Every day"}</span>
+              </div>
+            </div>`;
+        }).join("") || `<div class="empty">No time blocks scheduled today — build your routine in <button type="button" class="link-btn" data-jump-tab="schedule" style="padding:2px 6px;">Schedule ↗</button></div>`}
+      </div>
+    </section>
+
+    ${renderTodaySparkCard()}
+
     <div class="grid-2">
       <section class="card">
-        <h2>Open Todos <small>${openTodos.length} left</small></h2>
+        <h2>Open todos <small>${openTodos.length} remaining</small></h2>
         <div class="item-list">
           ${openTodos.slice(0, 6).map((t) => `
             <div class="item">
               <input type="checkbox" data-toggle-todo="${t.id}" ${t.is_done ? "checked" : ""} />
               <span class="title">${esc(t.title)}</span>
               <span class="pill">${esc(t.category)}</span>
-            </div>`).join("") || `<div class="empty">All caught up! Add one in Todos.</div>`}
+            </div>`).join("") || `<div class="empty">Nothing open right now — add a task in Todos.</div>`}
         </div>
       </section>
       <section class="card">
-        <h2>Habits <small>${data.today}</small></h2>
+        <h2>Daily habits <small>${doneHabits} of ${data.habits.length} done</small></h2>
         <div class="item-list">
           ${data.habits.map((h) => `
             <div class="item ${h.done_today ? "is-done" : ""}">
               <input type="checkbox" data-toggle-habit="${h.id}" ${h.done_today ? "checked" : ""} />
               <span class="title">${esc(h.title)}</span>
-              <span class="pill">${h.total_logs} logs</span>
-            </div>`).join("") || `<div class="empty">No active habits yet.</div>`}
+              <span class="pill">${h.total_logs} days</span>
+            </div>`).join("") || `<div class="empty">No daily habits yet — start one in Habits &amp; Goals.</div>`}
         </div>
       </section>
     </div>
+
     <section class="card">
-      <h2>Goals Progress <small>${data.goals.length} active</small></h2>
+      <h2>Goals in progress <small>${data.goals.length} active</small></h2>
       <div class="item-list">
         ${data.goals.map((g) => `
           <div class="item">
             <span class="title">${esc(g.title)}</span>
             <div class="bar"><i style="width:${g.progress_pct}%"></i></div>
             <span class="pill">${g.progress_pct}%</span>
-          </div>`).join("") || `<div class="empty">No goals yet.</div>`}
+          </div>`).join("") || `<div class="empty">No active goals yet.</div>`}
       </div>
     </section>
   `;
 }
 
+function renderSchedule() {
+  const viewDate = selectedDate || data.today;
+  const isToday = viewDate === data.today;
+  const isDayView = scheduleMode === "day";
+  const dayItems = data.schedule_for_date || [];
+  const routines = data.routines || [];
+  const tplItems = isDayView ? [] : filterTemplateRoutines(routines, scheduleMode, weekdayFilter);
+  const listToRender = isDayView ? dayItems : tplItems;
+
+  const allKnown = [...dayItems, ...routines];
+  const editingItem = editingScheduleId
+    ? allKnown.find((x) => x.id === editingScheduleId) || null
+    : null;
+
+  const canScopeOverride = Boolean(isDayView && editingItem && editingItem.recurrence !== "once");
+  const isOverrideEdit = canScopeOverride && editScope === "day";
+
+  const defaults = editingItem
+    ? { start_time: editingItem.start_time, end_time: editingItem.end_time }
+    : suggestDefaultTimes(listToRender);
+
+  const activeRecurrence = editingItem
+    ? (isOverrideEdit ? "once" : editingItem.recurrence)
+    : defaultRecurrenceForMode(scheduleMode, weekdayFilter);
+  const activeCategory = editingItem ? editingItem.category : "Focus";
+  const specificVal = editingItem?.specific_date || viewDate;
+
+  const plannedItems = dayItems.filter((s) => s.status !== "skipped");
+  const doneCount = dayItems.filter((s) => s.status === "done").length;
+  const live = isToday ? computeLiveState(dayItems) : { active: null, next: null };
+  const weekDays = buildWeekDays(viewDate);
+
+  let spotlightHtml = "";
+  if (isDayView && isToday && dayItems.length > 0) {
+    if (live.active) {
+      spotlightHtml = `
+        <section class="sched-spotlight">
+          <div class="sched-spotlight__top">
+            <span class="sched-live-tag"><span class="sched-pulse"></span>Right now · ${fmtDuration(live.active.remMin)} remaining</span>
+            <button type="button" class="btn" style="min-height:36px;padding:0 16px;font-size:13.5px;" data-status-sched="${live.active.item.id}" data-next-status="done" data-sched-date="${viewDate}">Mark done</button>
+          </div>
+          <div class="sched-spotlight__main">
+            <div class="sched-spotlight__title">${esc(live.active.item.title)}</div>
+            <div class="sched-spotlight__time">${fmtRange12(live.active.item.start_time, live.active.item.end_time)}</div>
+          </div>
+          <div class="sched-progress"><i style="width:${live.active.pct}%"></i></div>
+        </section>`;
+    } else if (live.next) {
+      spotlightHtml = `
+        <section class="sched-spotlight">
+          <div class="sched-spotlight__top">
+            <span class="sched-live-tag">Up next in ${fmtDuration(live.next.untilMin)}</span>
+            <span class="sched-spotlight__time">${fmtRange12(live.next.item.start_time, live.next.item.end_time)}</span>
+          </div>
+          <div class="sched-spotlight__title">${esc(live.next.item.title)}</div>
+        </section>`;
+    } else if (plannedItems.length > 0 && doneCount === plannedItems.length) {
+      spotlightHtml = `
+        <section class="sched-spotlight sched-spotlight--done">
+          <div class="sched-spotlight__top">
+            <span class="sched-live-tag">All ${doneCount} blocks complete for today</span>
+            <span class="sched-spotlight__time">Protect eight hours of sleep</span>
+          </div>
+        </section>`;
+    }
+  }
+
+  // Build timeline rows (only calculate gaps/overlaps on single-day views or single-weekday filter)
+  const detectGaps = isDayView || scheduleMode === "tpl_sat" || scheduleMode === "tpl_sun" || (scheduleMode === "tpl_weekdays" && weekdayFilter !== "all");
+  const rowsHtml = [];
+  let prevEndCycle = null;
+
+  for (const item of listToRender) {
+    const { s: sCycle, e: eCycle, dur: durMins } = blockSpan(item.start_time, item.end_time);
+    const dur = fmtDuration(durMins);
+    const isOverlap = detectGaps && prevEndCycle !== null && sCycle < prevEndCycle;
+
+    if (isDayView && prevEndCycle !== null && sCycle - prevEndCycle >= 45) {
+      const gapStart = fromMin(prevEndCycle);
+      const gapEnd = fromMin(sCycle);
+      rowsHtml.push(`
+        <div class="sched-gap">
+          <span>${fmtDuration(sCycle - prevEndCycle)} open (${fmtRange12(gapStart, gapEnd)})</span>
+          <button type="button" data-fill-gap="${gapStart}|${gapEnd}">+ Fill window</button>
+        </div>
+      `);
+    }
+    if (detectGaps && (!isDayView || item.status !== "skipped")) {
+      prevEndCycle = prevEndCycle === null ? eCycle : Math.max(prevEndCycle, eCycle);
+    }
+
+    const isNow = isDayView && isToday && live.active && live.active.item.id === item.id;
+    const status = isDayView ? (item.status || "planned") : "planned";
+    const isCustomDay = item.recurrence === "once";
+    const recLabel = formatRecurrenceLabel(item, viewDate);
+
+    rowsHtml.push(`
+      <div class="sched-block ${!isDayView ? "sched-block--routines" : ""} ${isNow ? "is-now" : ""} ${status === "done" ? "is-done" : ""} ${status === "skipped" ? "is-skipped" : ""}">
+        ${isDayView ? `
+          <input type="checkbox" data-toggle-sched="${item.id}" data-sched-date="${viewDate}" ${status === "done" ? "checked" : ""} />
+        ` : ""}
+        <div class="sched-block__when">
+          <span class="sched-block__range">${fmtRange12(item.start_time, item.end_time)}</span>
+          <span class="sched-block__dur">${dur}</span>
+        </div>
+        <div class="sched-block__body">
+          <div class="sched-block__head">
+            <span class="sched-block__title">${esc(item.title)}</span>
+            ${isNow ? `<span class="pill pill--now">Now · ${fmtDuration(live.active.remMin)} left</span>` : ""}
+            ${isCustomDay ? `<span class="pill pill--custom">This day only</span>` : ""}
+            ${isOverlap ? `<span class="pill pill--overlap">Overlap</span>` : ""}
+            ${status === "skipped" ? `<span class="pill">Skipped</span>` : ""}
+          </div>
+          ${item.notes ? `<div class="sched-block__notes">${esc(item.notes)}</div>` : ""}
+          ${isNow ? `<div class="sched-block__bar"><i style="width:${live.active.pct}%"></i></div>` : ""}
+        </div>
+        <div class="sched-block__meta">
+          <span class="${categoryPillClass(item.category)}">${esc(item.category)}</span>
+          ${!isCustomDay ? `<span class="pill">${esc(recLabel)}</span>` : ""}
+          ${isDayView && status === "planned" && !isCustomDay ? `
+            <button type="button" class="btn-quiet" data-status-sched="${item.id}" data-next-status="skipped" data-sched-date="${viewDate}">Skip today</button>
+          ` : ""}
+          ${isDayView && status === "skipped" ? `
+            <button type="button" class="btn-quiet" data-status-sched="${item.id}" data-next-status="planned" data-sched-date="${viewDate}">Restore</button>
+          ` : ""}
+          <button type="button" class="btn-quiet" data-edit-sched="${item.id}">${isDayView && !isCustomDay ? "Edit" : "Edit"}</button>
+          ${(!isDayView || isCustomDay) ? `
+            <button type="button" class="btn-del" data-del-sched="${item.id}">Remove</button>
+          ` : ""}
+        </div>
+      </div>
+    `);
+  }
+
+  const builderHeading = editingItem
+    ? (isOverrideEdit
+        ? `Customize block for ${fmtShortDate(viewDate)}`
+        : `Edit ${editingItem.recurrence === "once" ? "day block" : `${RECURRENCE_LABELS[editingItem.recurrence]} template block`}`)
+    : isDayView
+      ? `Add block for ${fmtShortDate(viewDate)}`
+      : scheduleMode === "tpl_weekdays"
+        ? "Add to Mon – Fri schedule"
+        : scheduleMode === "tpl_sat"
+          ? "Add to Saturday schedule"
+          : "Add to Sunday schedule";
+
+  const listHeading = isDayView
+    ? fmtDateLabel(viewDate, data.today)
+    : scheduleMode === "tpl_weekdays"
+      ? (weekdayFilter === "all" ? "Monday to Friday schedule template" : `${RECURRENCE_LABELS[weekdayFilter].replace(/s$/, "")} schedule template`)
+      : scheduleMode === "tpl_sat"
+        ? "Saturday schedule template"
+        : "Sunday schedule template";
+
+  const leftBarHtml = isDayView
+    ? `
+      <div class="sched-date-nav">
+        <button type="button" class="sched-step-btn" data-shift-date="-1" title="Previous day" aria-label="Previous day">←</button>
+        <label class="sched-date-pill">
+          <span>${esc(fmtDateLabel(viewDate, data.today))}</span>
+          <input type="date" id="schedDatePicker" value="${viewDate}" aria-label="Choose date" />
+        </label>
+        <button type="button" class="sched-step-btn" data-shift-date="1" title="Next day" aria-label="Next day">→</button>
+        ${!isToday ? `<button type="button" class="lp-ghost-btn" data-reset-today>Today</button>` : ""}
+        ${data.schedule_date_customized ? `<button type="button" class="lp-ghost-btn" data-reset-day="${viewDate}" title="Remove one-off edits & skips for this date">Reset day</button>` : ""}
+      </div>`
+    : scheduleMode === "tpl_weekdays"
+      ? `
+      <div class="sched-subfilter" role="tablist" aria-label="Filter weekday template">
+        ${[
+          ["all", "All Mon–Fri"],
+          ["mon", "Mon"],
+          ["tue", "Tue"],
+          ["wed", "Wed"],
+          ["thu", "Thu"],
+          ["fri", "Fri"],
+        ].map(([k, lbl]) => `
+          <button type="button" class="${weekdayFilter === k ? "is-active" : ""}" data-wd-filter="${k}">${lbl}</button>
+        `).join("")}
+      </div>`
+      : `<div class="sched-tpl-label">${scheduleMode === "tpl_sat" ? "Weekly template · Practice & applications" : "Weekly template · Rest & a short review"}</div>`;
+
+  return `
+    <div class="tin-main sched-font">
+    <div class="sched-bar">
+      ${leftBarHtml}
+
+      <div class="sched-mode-switch" role="tablist" aria-label="Schedule mode">
+        <button type="button" class="${isDayView ? "is-active" : ""}" data-sched-mode="day">Per-day</button>
+        <button type="button" class="${scheduleMode === "tpl_weekdays" ? "is-active" : ""}" data-sched-mode="tpl_weekdays">Mon – Fri</button>
+        <button type="button" class="${scheduleMode === "tpl_sat" ? "is-active" : ""}" data-sched-mode="tpl_sat">Saturday</button>
+        <button type="button" class="${scheduleMode === "tpl_sun" ? "is-active" : ""}" data-sched-mode="tpl_sun">Sunday</button>
+      </div>
+    </div>
+
+    ${isDayView ? `
+      <div class="sched-week-strip" aria-label="Quick day jump">
+        ${weekDays.map((wd) => `
+          <button type="button" class="sched-day-chip ${wd.iso === viewDate ? "is-selected" : ""} ${wd.iso === data.today ? "is-today" : ""}" data-pick-date="${wd.iso}">
+            <span class="sched-day-chip__dow">${wd.dow}${wd.iso === data.today ? " · Today" : ""}</span>
+            <span class="sched-day-chip__num">${wd.num}</span>
+          </button>
+        `).join("")}
+      </div>
+    ` : ""}
+
+    ${spotlightHtml}
+
+    <section class="card ${editingItem ? "card--violet" : "card--lime"}" id="scheduleBuilderCard">
+      <h2>
+        <span>${esc(builderHeading)}</span>
+        ${editingItem
+          ? `<button type="button" class="link-btn" id="cancelEditSched">Cancel edit</button>`
+          : `<small>${isDayView ? "Defaults to this date — or change recurrence" : "Changes apply every week"}</small>`}
+      </h2>
+      ${canScopeOverride ? `
+        <div class="sched-scope-bar">
+          <span class="sched-scope-bar__label">Apply change to:</span>
+          <button type="button" class="sched-scope-btn ${editScope === "day" ? "is-active" : ""}" data-edit-scope="day">Only ${esc(fmtShortDate(viewDate))}</button>
+          <button type="button" class="sched-scope-btn ${editScope === "template" ? "is-active" : ""}" data-edit-scope="template">Every ${esc(RECURRENCE_LABELS[editingItem.recurrence])} template</button>
+        </div>
+      ` : ""}
+      <form class="sched-form" id="scheduleForm">
+        <div class="sched-form__row add-row" style="margin-bottom:0;">
+          <input class="grow" name="title" placeholder="What are you focusing on?" value="${esc(editingItem?.title || "")}" required />
+          <div class="sched-time-pair">
+            <input type="time" name="start_time" id="schedStartInput" value="${defaults.start_time}" required aria-label="Start time" />
+            <span class="sched-time-sep">to</span>
+            <input type="time" name="end_time" id="schedEndInput" value="${defaults.end_time}" required aria-label="End time" />
+          </div>
+          <select name="category" aria-label="Category">
+            ${["Focus", "Work", "Study", "Health", "Personal"].map((c) =>
+              `<option value="${c}" ${activeCategory === c ? "selected" : ""}>${c}</option>`
+            ).join("")}
+          </select>
+          <select name="recurrence" id="schedRecurrenceSelect" aria-label="Recurrence" style="${isOverrideEdit ? "display:none;" : ""}">
+            ${RECURRENCE_OPTIONS.map(([val, label]) => {
+              const optLabel = (val === "once" && isDayView) ? `Only ${fmtShortDate(specificVal)}` : label;
+              return `<option value="${val}" ${activeRecurrence === val ? "selected" : ""}>${esc(optLabel)}</option>`;
+            }).join("")}
+          </select>
+          <input type="date" name="specific_date" id="schedSpecificDate" value="${specificVal}" style="${!isOverrideEdit && !isDayView && activeRecurrence === "once" ? "" : "display:none;"}" aria-label="Specific date" />
+        </div>
+        <div class="sched-custom-days" id="schedCustomDaysRow" style="${!isOverrideEdit && activeRecurrence === "custom" ? "" : "display:none;"}">
+          <span class="sched-custom-days__label">Repeat on:</span>
+          ${[1, 2, 3, 4, 5, 6, 7].map((d) => {
+            const on = Array.isArray(editingItem?.days_of_week) ? editingItem.days_of_week.includes(d) : [1, 3, 5].includes(d);
+            return `<button type="button" class="sched-day-toggle ${on ? "is-on" : ""}" data-custom-dow="${d}">${ISO_DAY_SHORT[d]}</button>`;
+          }).join("")}
+        </div>
+        <div class="sched-form__row add-row" style="margin-bottom:0;">
+          <input class="grow" name="notes" placeholder="Optional note or concrete outcome for this block…" value="${esc(editingItem?.notes || "")}" />
+          <button class="btn" type="submit">${editingItem ? (isOverrideEdit ? `Save for ${fmtShortDate(viewDate)}` : "Save template") : "Add block"}</button>
+        </div>
+        <div id="schedErrorBox" class="sched-error" style="${scheduleError ? "" : "display:none;"}">${esc(scheduleError)}</div>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>
+        <span>${esc(listHeading)}</span>
+        <small>${isDayView
+          ? `${doneCount} of ${plannedItems.length} done`
+          : `${listToRender.length} template blocks`}</small>
+      </h2>
+      <div class="sched-timeline">
+        ${rowsHtml.join("") || `<div class="empty">${
+          isDayView
+            ? "Nothing scheduled for this day — add a block above."
+            : "No blocks in this template yet — add one above."
+        }</div>`}
+      </div>
+    </section>
+    </div>
+  `;
+}
+
+function renderTodaySparkCard() {
+  const sparks = data.sparks || [];
+  if (sparks.length === 0) {
+    return `
+      <section class="card card--violet sched-font" style="padding:18px 24px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <span style="font-size:15px;color:var(--lp-ink-2);font-weight:500;">Heard an insight from a podcast, book, or conversation worth keeping?</span>
+          <button type="button" class="link-btn" data-jump-tab="sparks">Capture a spark ↗</button>
+        </div>
+      </section>
+    `;
+  }
+  const recall = pickRecallSpark(sparks, data.today, sparkShuffleOffset);
+  return `
+    <section class="spark-recall spark-recall--${lensKey(recall.lens)}">
+      <div class="spark-recall__top">
+        <span class="spark-recall__eyebrow">Spark to remember · ${sparks.length} saved</span>
+        <div class="spark-recall__actions">
+          <button type="button" class="btn-quiet" data-shuffle-spark title="Show another spark">Shuffle ↻</button>
+          <button type="button" class="link-btn" data-jump-tab="sparks">All sparks ↗</button>
+        </div>
+      </div>
+      <div class="spark-recall__quote">“${esc(recall.insight)}”</div>
+      ${recall.takeaway ? `<div class="spark-takeaway"><strong>Rule</strong><span>${esc(recall.takeaway)}</span></div>` : ""}
+      <div class="spark-recall__foot">
+        <div class="spark-card__badges">
+          <span class="${lensPillClass(recall.lens)}">${esc(recall.lens)}</span>
+          ${recall.source ? `<span class="pill pill--source">${esc(recall.source)}</span>` : ""}
+          ${recall.recall_count > 0 ? `<span class="pill">Recalled ${recall.recall_count}×</span>` : ""}
+        </div>
+        <div class="spark-recall__actions">
+          ${renderRateSelect(recall)}
+          <button type="button" class="btn-quiet" data-recall-spark="${recall.id}">Remembered ✓</button>
+        </div>
+      </div>
+    </section>
+  `;
+}
+
+function renderSparks() {
+  const sparks = data.sparks || [];
+  const editingSpark = editingSparkId ? sparks.find((s) => s.id === editingSparkId) || null : null;
+  const activeLens = editingSpark ? editingSpark.lens : "Mindset";
+  const activeImp = editingSpark ? Number(editingSpark.importance || 7) : 8;
+  const recall = sparks.length > 0 ? pickRecallSpark(sparks, data.today, sparkShuffleOffset) : null;
+
+  const q = sparkSearch.trim().toLowerCase();
+  const filtered = sparks
+    .filter((s) => {
+      if (sparkLensFilter !== "all" && s.lens !== sparkLensFilter) return false;
+      if (q) {
+        const hay = `${s.insight} ${s.takeaway} ${s.source} ${s.lens}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (sparkSort === "rating") {
+        const diff = Number(b.importance || 7) - Number(a.importance || 7);
+        if (diff !== 0) return diff;
+      }
+      return b.id - a.id;
+    });
+
+  return `
+    <div class="tin-main sched-font">
+      <section class="card ${lensCardWashClass(activeLens)}" id="sparkBuilderCard">
+        <h2>
+          <span>${editingSpark ? "Edit spark" : "Capture a spark"}</span>
+          ${editingSpark
+            ? `<button type="button" class="link-btn" id="cancelEditSpark">Cancel edit</button>`
+            : `<small>Podcast insight, realization, or rule worth remembering</small>`}
+        </h2>
+        <form id="sparkForm" style="display:flex;flex-direction:column;gap:10px;">
+          <textarea name="insight" rows="2" placeholder="What felt true or clicked for you? Write it in your own words…" required>${esc(editingSpark?.insight || "")}</textarea>
+          <div class="add-row" style="margin-bottom:0;">
+            <input class="grow" name="takeaway" placeholder="How to apply it / one-line rule (optional)…" value="${esc(editingSpark?.takeaway || "")}" />
+          </div>
+          <div class="add-row" style="margin-bottom:0;">
+            <input class="grow" name="source" placeholder="Source — e.g. Huberman podcast, book, conversation (optional)…" value="${esc(editingSpark?.source || "")}" />
+            <select name="lens" id="sparkLensSelect" aria-label="Lens">
+              ${SPARK_LENSES.map(([val, lbl]) =>
+                `<option value="${val}" ${activeLens === val ? "selected" : ""}>${esc(lbl)}</option>`
+              ).join("")}
+            </select>
+            <select name="importance" aria-label="Importance (1–10)" title="How important is this? (1–10)">
+              ${[10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map((n) =>
+                `<option value="${n}" ${activeImp === n ? "selected" : ""}>${n} / 10</option>`
+              ).join("")}
+            </select>
+            <button class="btn" type="submit">${editingSpark ? "Save changes" : "Save spark"}</button>
+          </div>
+          ${sparkToast ? `<div style="font-size:13.5px;font-weight:600;color:var(--lp-emerald);">${esc(sparkToast)}</div>` : ""}
+        </form>
+      </section>
+
+      ${recall && sparks.length > 1 ? `
+        <section class="spark-recall spark-recall--${lensKey(recall.lens)}">
+          <div class="spark-recall__top">
+            <span class="spark-recall__eyebrow">Daily recall · Lock it into memory</span>
+            <div class="spark-recall__actions">
+              ${renderRateSelect(recall)}
+              <button type="button" class="btn-quiet" data-shuffle-spark>Shuffle ↻</button>
+              <button type="button" class="btn-quiet" data-recall-spark="${recall.id}">Remembered ✓</button>
+            </div>
+          </div>
+          <div class="spark-recall__quote">“${esc(recall.insight)}”</div>
+          ${recall.takeaway ? `<div class="spark-takeaway"><strong>Rule</strong><span>${esc(recall.takeaway)}</span></div>` : ""}
+          <div class="spark-card__badges">
+            <span class="${lensPillClass(recall.lens)}">${esc(recall.lens)}</span>
+            ${recall.source ? `<span class="pill pill--source">${esc(recall.source)}</span>` : ""}
+            ${recall.recall_count > 0 ? `<span class="pill">Recalled ${recall.recall_count}×</span>` : ""}
+          </div>
+        </section>
+      ` : ""}
+
+      <div class="spark-toolbar">
+        <div class="sched-subfilter" role="tablist" aria-label="Filter sparks">
+          <button type="button" class="${sparkLensFilter === "all" ? "is-active" : ""}" data-spark-filter="all">All (${sparks.length})</button>
+          ${SPARK_LENSES.map(([val]) => {
+            const c = sparks.filter((s) => s.lens === val).length;
+            const k = lensKey(val);
+            return `<button type="button" class="${sparkLensFilter === val ? "is-active" : ""}" data-spark-filter="${val}"><span class="spark-dot spark-dot--${k}"></span>${val}${c ? ` (${c})` : ""}</button>`;
+          }).join("")}
+        </div>
+        <div class="spark-toolbar__right">
+          <div class="spark-sort" role="tablist" aria-label="Sort sparks">
+            <button type="button" class="${sparkSort === "recent" ? "is-active" : ""}" data-spark-sort="recent">Recent</button>
+            <button type="button" class="${sparkSort === "rating" ? "is-active" : ""}" data-spark-sort="rating">Rating</button>
+          </div>
+          <input type="search" class="spark-search" id="sparkSearchInput" placeholder="Search thoughts or sources…" value="${esc(sparkSearch)}" aria-label="Search sparks" />
+        </div>
+      </div>
+
+      ${filtered.length > 0 ? `
+        <div class="spark-grid">
+          ${filtered.map((s) => `
+            <article class="spark-card spark-card--${lensKey(s.lens)}">
+              <div style="display:flex;flex-direction:column;gap:12px;">
+                <div class="spark-card__top">
+                  <div class="spark-card__badges">
+                    <span class="${lensPillClass(s.lens)}">${esc(s.lens)}</span>
+                    ${s.source ? `<span class="pill pill--source">${esc(s.source)}</span>` : ""}
+                  </div>
+                  ${renderRateSelect(s)}
+                </div>
+                <div class="spark-card__insight">${esc(s.insight)}</div>
+                ${s.takeaway ? `<div class="spark-card__takeaway"><strong style="color:var(--lp-accent-text);">→ </strong>${esc(s.takeaway)}</div>` : ""}
+              </div>
+              <div class="spark-card__foot">
+                <span class="spark-card__date">${s.created_date}${s.recall_count > 0 ? ` · Recalled ${s.recall_count}×` : ""}</span>
+                <div class="spark-card__btns">
+                  <button type="button" class="btn-quiet" data-spark-to-note="${s.id}" title="Expand into a full note in LimePane Notes">Send to Notes ↗</button>
+                  <button type="button" class="btn-quiet" data-edit-spark="${s.id}">Edit</button>
+                  <button type="button" class="btn-del" data-del-spark="${s.id}">Remove</button>
+                </div>
+              </div>
+            </article>
+          `).join("")}
+        </div>
+      ` : `
+        <section class="card">
+          <div class="empty">${sparks.length === 0
+            ? "No sparks saved yet — drop your next podcast discovery or sudden realization above, and TimeIsNow will resurface one each day on Today."
+            : "No sparks match this filter."}</div>
+        </section>
+      `}
+    </div>
+  `;
+}
+
 function renderTodos() {
   return `
-    <section class="card">
-      <h2>Todos <small>${data.todos.length} total</small></h2>
-      <form class="add-row" id="todoForm">
+    <section class="card card--lime">
+      <h2>Add a task <small>${data.todos.length} total</small></h2>
+      <form class="add-row" id="todoForm" style="margin-bottom:0">
         <input class="grow" name="title" placeholder="What needs doing?" required />
         <select name="category"><option>Personal</option><option>Study</option><option>Work</option></select>
         <select name="priority"><option>High</option><option selected>Medium</option><option>Low</option></select>
         <input type="date" name="due_date" />
-        <button class="btn" type="submit">+ Add</button>
+        <button class="btn" type="submit">Add task</button>
       </form>
+    </section>
+    <section class="card">
+      <h2>All tasks</h2>
       <div class="item-list">
         ${data.todos.map((t) => `
           <div class="item ${t.is_done ? "is-done" : ""}">
@@ -111,8 +977,8 @@ function renderTodos() {
             <span class="pill">${esc(t.category)}</span>
             <span class="pill">${esc(t.priority)}</span>
             ${t.due_date ? `<span class="pill">${t.due_date}</span>` : ""}
-            <button type="button" class="btn-del" data-del-todo="${t.id}">Del</button>
-          </div>`).join("") || `<div class="empty">No todos yet.</div>`}
+            <button type="button" class="btn-del" data-del-todo="${t.id}">Remove</button>
+          </div>`).join("") || `<div class="empty">No tasks yet — add your first one above.</div>`}
       </div>
     </section>
   `;
@@ -121,35 +987,35 @@ function renderTodos() {
 function renderHabits() {
   return `
     <div class="grid-2">
-      <section class="card">
-        <h2>Daily Habits</h2>
+      <section class="card card--sky">
+        <h2>Daily habits</h2>
         <form class="add-row" id="habitForm">
-          <input class="grow" name="title" placeholder="New habit…" required />
-          <button class="btn" type="submit">+ Add</button>
+          <input class="grow" name="title" placeholder="New daily habit…" required />
+          <button class="btn" type="submit">Add habit</button>
         </form>
         <div class="item-list">
           ${data.habits.map((h) => `
             <div class="item ${h.done_today ? "is-done" : ""}">
               <input type="checkbox" data-toggle-habit="${h.id}" ${h.done_today ? "checked" : ""} />
               <span class="title">${esc(h.title)}</span>
-              <span class="pill">${h.total_logs} logs</span>
-              <button type="button" class="btn-del" data-del-habit="${h.id}">Del</button>
+              <span class="pill">${h.total_logs} days</span>
+              <button type="button" class="btn-del" data-del-habit="${h.id}">Remove</button>
             </div>`).join("") || `<div class="empty">No habits yet.</div>`}
         </div>
       </section>
-      <section class="card">
+      <section class="card card--violet">
         <h2>Goals</h2>
         <form class="add-row" id="goalForm">
           <input class="grow" name="title" placeholder="New goal…" required />
-          <button class="btn" type="submit">+ Add</button>
+          <button class="btn" type="submit">Add goal</button>
         </form>
         <div class="item-list">
           ${data.goals.map((g) => `
             <div class="item">
               <span class="title">${esc(g.title)}</span>
-              <input type="range" min="0" max="100" value="${g.progress_pct}" data-goal-pct="${g.id}" style="width:90px;accent-color:var(--accent);" />
+              <input type="range" min="0" max="100" value="${g.progress_pct}" data-goal-pct="${g.id}" style="width:110px;accent-color:var(--lp-accent-text);" />
               <span class="pill">${g.progress_pct}%</span>
-              <button type="button" class="btn-del" data-del-goal="${g.id}">Del</button>
+              <button type="button" class="btn-del" data-del-goal="${g.id}">Remove</button>
             </div>`).join("") || `<div class="empty">No goals yet.</div>`}
         </div>
       </section>
@@ -162,20 +1028,20 @@ function renderFinance() {
   const expense = data.finance.filter((f) => f.kind === "expense").reduce((s, f) => s + f.amount, 0);
   return `
     <div class="kpi-row">
-      <div class="card"><div class="kpi__label">INCOME</div><div class="kpi__val lime">${money(income)}</div></div>
-      <div class="card"><div class="kpi__label">EXPENSE</div><div class="kpi__val" style="color:var(--coral)">${money(expense)}</div></div>
-      <div class="card"><div class="kpi__label">NET</div><div class="kpi__val">${money(income - expense)}</div></div>
-      <div class="card"><div class="kpi__label">ENTRIES</div><div class="kpi__val">${data.finance.length}</div></div>
+      <div class="card"><div class="kpi__label">Income</div><div class="kpi__val">${money(income)}</div></div>
+      <div class="card"><div class="kpi__label">Expenses</div><div class="kpi__val">${money(expense)}</div></div>
+      <div class="card"><div class="kpi__label">Net balance</div><div class="kpi__val">${money(income - expense)}</div></div>
+      <div class="card"><div class="kpi__label">Transactions</div><div class="kpi__val">${data.finance.length}</div></div>
     </div>
     <section class="card">
-      <h2>Add Entry</h2>
+      <h2>Log transaction</h2>
       <form class="add-row" id="finForm">
         <select name="kind"><option value="expense">Expense</option><option value="income">Income</option></select>
-        <input type="number" step="0.01" name="amount" placeholder="Amount" required style="width:120px" />
+        <input type="number" step="0.01" name="amount" placeholder="Amount" required style="width:130px" />
         <input class="grow" name="label" placeholder="Description" required />
-        <input name="category" placeholder="Category" value="Personal" style="width:120px" />
+        <input name="category" placeholder="Category" value="Personal" style="width:130px" />
         <input type="date" name="entry_date" value="${data.today}" />
-        <button class="btn" type="submit">+ Save</button>
+        <button class="btn" type="submit">Save entry</button>
       </form>
       <div class="item-list">
         ${data.finance.map((f) => `
@@ -184,49 +1050,139 @@ function renderFinance() {
             <span class="title">${esc(f.label || f.category)}</span>
             <span class="pill">${esc(f.category)}</span>
             <span class="pill">${f.entry_date}</span>
-            <strong style="font-family:var(--mono)">${money(f.amount)}</strong>
-            <button type="button" class="btn-del" data-del-fin="${f.id}">Del</button>
-          </div>`).join("") || `<div class="empty">No finance entries yet.</div>`}
+            <strong>${money(f.amount)}</strong>
+            <button type="button" class="btn-del" data-del-fin="${f.id}">Remove</button>
+          </div>`).join("") || `<div class="empty">No transactions logged yet.</div>`}
       </div>
     </section>
   `;
 }
 
+function resolveJournalColor(entry) {
+  const valid = JOURNAL_COLORS.map(([k]) => k);
+  if (entry?.card_color && valid.includes(entry.card_color)) return entry.card_color;
+  return valid[(Number(entry?.id || 0)) % valid.length];
+}
+
+function randomJournalColor() {
+  return JOURNAL_COLORS[Math.floor(Math.random() * JOURNAL_COLORS.length)][0];
+}
+
+function wordCount(text) {
+  const t = String(text || "").trim();
+  return t ? t.split(/\s+/).length : 0;
+}
+
 function renderJournal() {
-  return `
-    <section class="card">
-      <h2>Daily Log &amp; Journal</h2>
-      <form id="journalForm" style="display:flex;flex-direction:column;gap:8px;margin-bottom:14px;">
-        <div class="add-row" style="margin-bottom:0">
-          <input class="grow" name="title" placeholder="Title (e.g. Daily Log)" />
-          <select name="mood"><option value="">Mood</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
-          <select name="energy"><option value="">Energy</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select>
+  const entries = data.journal || [];
+  const favCount = entries.filter((e) => e.is_favorite).length;
+  const q = journalSearch.trim().toLowerCase();
+  const filtered = entries.filter((j) => {
+    if (journalFilter === "fav" && !j.is_favorite) return false;
+    if (q) {
+      const hay = `${j.title} ${j.content} ${j.entry_date}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const writerHtml = journalEditor ? `
+    <div class="j-writer j-tone--${journalEditor.card_color}" id="journalWriterOverlay" role="dialog" aria-modal="true" aria-label="Journal writer">
+      <div class="j-writer__bar">
+        <div class="j-writer__meta">
+          <button type="button" class="lp-ghost-btn" id="closeJournalWriter">← Back</button>
+          <input type="date" id="jwDate" value="${esc(journalEditor.entry_date)}" aria-label="Entry date" />
+          <select id="jwMood" aria-label="Mood">
+            <option value="">Mood</option>
+            ${[5, 4, 3, 2, 1].map((n) => `<option value="${n}" ${String(journalEditor.mood || "") === String(n) ? "selected" : ""}>Mood ${n}/5</option>`).join("")}
+          </select>
+          <select id="jwEnergy" aria-label="Energy">
+            <option value="">Energy</option>
+            ${[5, 4, 3, 2, 1].map((n) => `<option value="${n}" ${String(journalEditor.energy || "") === String(n) ? "selected" : ""}>Energy ${n}/5</option>`).join("")}
+          </select>
+          <div class="j-writer__swatches" title="Pick card color for your mood">
+            ${JOURNAL_COLORS.map(([k, lbl]) => `
+              <button type="button" class="j-swatch j-swatch--${k} ${journalEditor.card_color === k ? "is-active" : ""}" data-jw-color="${k}" title="${lbl}" aria-label="${lbl}"></button>
+            `).join("")}
+          </div>
         </div>
-        <textarea name="content" rows="3" placeholder="What did you get done or reflect on today?" required></textarea>
-        <div><button class="btn" type="submit">+ Save Entry</button></div>
-      </form>
-      <div class="item-list">
-        ${data.journal.map((j) => `
-          <div class="card" style="padding:12px 14px;background:#ffffff05">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
-              <strong>${esc(j.title || "Entry")} <span class="pill">${j.entry_date}</span></strong>
-              <div style="display:flex;gap:6px;align-items:center;">
-                ${j.mood ? `<span class="pill">Mood ${j.mood}/5</span>` : ""}
-                ${j.energy ? `<span class="pill">Energy ${j.energy}/5</span>` : ""}
-                <button type="button" class="btn-del" data-del-journal="${j.id}">Del</button>
-              </div>
-            </div>
-            <div class="journal-body">${esc(j.content)}</div>
-          </div>`).join("") || `<div class="empty">No journal entries yet.</div>`}
+        <div class="j-writer__actions">
+          <span class="j-wordcount" id="jwWordCount">${wordCount(journalEditor.content)} words</span>
+          ${journalEditor.id ? `<button type="button" class="btn-del" id="jwDeleteBtn">Delete</button>` : ""}
+          <button type="button" class="btn" id="jwSaveBtn" style="min-height:38px;padding:0 18px;">Save entry</button>
+        </div>
       </div>
-    </section>
+      <div class="j-writer__canvas">
+        <input class="j-writer__title" id="jwTitle" placeholder="Give this entry a title…" value="${esc(journalEditor.title)}" />
+        <textarea class="j-writer__body" id="jwContent" placeholder="Write freely — what happened today, how did it feel, and what matters tomorrow?">${esc(journalEditor.content)}</textarea>
+      </div>
+    </div>
+  ` : "";
+
+  return `
+    <div class="tin-main sched-font">
+      <div class="j-toolbar">
+        <div class="j-toolbar__left">
+          <div class="sched-subfilter" role="tablist" aria-label="Filter journal">
+            <button type="button" class="${journalFilter === "all" ? "is-active" : ""}" data-j-filter="all">All (${entries.length})</button>
+            <button type="button" class="${journalFilter === "fav" ? "is-active" : ""}" data-j-filter="fav">★ Favorites (${favCount})</button>
+          </div>
+          <input type="search" class="spark-search" id="journalSearchInput" placeholder="Search entries…" value="${esc(journalSearch)}" aria-label="Search journal" />
+        </div>
+        <button type="button" class="j-add-btn" id="openNewJournalBtn">
+          <span class="j-add-btn__plus" aria-hidden="true">+</span>
+          <span>New entry</span>
+        </button>
+      </div>
+
+      ${filtered.length > 0 ? `
+        <div class="j-grid">
+          ${filtered.map((j) => {
+            const col = resolveJournalColor(j);
+            return `
+              <article class="j-card j-tone--${col}" data-open-journal="${j.id}">
+                <div style="display:flex;flex-direction:column;gap:8px;">
+                  <div class="j-card__top">
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <span class="j-card__date">${esc(j.entry_date)}</span>
+                      ${j.mood ? `<span class="pill">Mood ${j.mood}/5</span>` : ""}
+                      ${j.energy ? `<span class="pill">Energy ${j.energy}/5</span>` : ""}
+                    </div>
+                    <button type="button" class="j-star ${j.is_favorite ? "is-fav" : ""}" data-fav-journal="${j.id}" data-fav-next="${!j.is_favorite}" data-stop-open title="Favorite">${j.is_favorite ? "★" : "☆"}</button>
+                  </div>
+                  <div class="j-card__title">${esc(j.title || "Untitled Entry")}</div>
+                  <div class="j-card__excerpt">${esc(j.content)}</div>
+                </div>
+                <div class="j-card__foot">
+                  <span class="j-card__date">${wordCount(j.content)} words</span>
+                  <button type="button" class="btn-del" data-del-journal="${j.id}" data-stop-open>Remove</button>
+                </div>
+              </article>
+            `;
+          }).join("")}
+        </div>
+      ` : `
+        <section class="card" style="text-align:center;padding:42px 24px;">
+          <div class="empty" style="margin-bottom:14px;">${entries.length === 0
+            ? "Your journal is quiet — click + New entry to open a full-screen writing space."
+            : "No journal entries match this filter."}</div>
+          ${entries.length === 0 ? `<button type="button" class="j-add-btn" id="openNewJournalEmptyBtn"><span class="j-add-btn__plus">+</span><span>Start writing</span></button>` : ""}
+        </section>
+      `}
+    </div>
+    ${writerHtml}
   `;
 }
 
 function render() {
+  if (!data) return;
+  document.body.dataset.tab = tab;
+  if (heroTitle) heroTitle.textContent = TAB_TITLES[tab] || "Today";
   document.querySelectorAll(".tin-nav button").forEach((b) => b.classList.toggle("is-active", b.dataset.tab === tab));
   mainView.innerHTML =
     tab === "today" ? renderToday() :
+    tab === "schedule" ? renderSchedule() :
+    tab === "sparks" ? renderSparks() :
     tab === "todos" ? renderTodos() :
     tab === "habits" ? renderHabits() :
     tab === "finance" ? renderFinance() :
@@ -235,12 +1191,307 @@ function render() {
 }
 
 function bind() {
+  mainView.querySelectorAll("[data-jump-tab]").forEach((el) =>
+    el.addEventListener("click", () => { tab = el.dataset.jumpTab; render(); }));
+
+  // Schedule interactions
+  mainView.querySelectorAll("[data-pick-date]").forEach((el) =>
+    el.addEventListener("click", () => {
+      selectedDate = el.dataset.pickDate;
+      scheduleMode = "day";
+      load();
+    }));
+
+  mainView.querySelectorAll("[data-shift-date]").forEach((el) =>
+    el.addEventListener("click", () => {
+      selectedDate = shiftIsoDate(selectedDate || data.today, Number(el.dataset.shiftDate));
+      scheduleMode = "day";
+      load();
+    }));
+
+  document.getElementById("schedDatePicker")?.addEventListener("change", (e) => {
+    if (e.target.value) {
+      selectedDate = e.target.value;
+      scheduleMode = "day";
+      load();
+    }
+  });
+
+  mainView.querySelector("[data-reset-today]")?.addEventListener("click", () => {
+    selectedDate = data.today;
+    scheduleMode = "day";
+    load();
+  });
+
+  mainView.querySelectorAll("[data-sched-mode]").forEach((el) =>
+    el.addEventListener("click", () => {
+      scheduleMode = el.dataset.schedMode;
+      editingScheduleId = null;
+      prefillTimes = null;
+      scheduleError = "";
+      render();
+    }));
+
+  mainView.querySelectorAll("[data-wd-filter]").forEach((el) =>
+    el.addEventListener("click", () => {
+      weekdayFilter = el.dataset.wdFilter;
+      editingScheduleId = null;
+      render();
+    }));
+
+  mainView.querySelectorAll("[data-edit-scope]").forEach((el) =>
+    el.addEventListener("click", () => {
+      editScope = el.dataset.editScope;
+      render();
+    }));
+
+  mainView.querySelector("[data-reset-day]")?.addEventListener("click", async (e) => {
+    const dt = e.currentTarget.dataset.resetDay;
+    await api("/api/tin/schedule/reset-day", "POST", { date: dt });
+    editingScheduleId = null;
+    load();
+  });
+
+  document.getElementById("schedRecurrenceSelect")?.addEventListener("change", (e) => {
+    const dateInput = document.getElementById("schedSpecificDate");
+    if (dateInput) dateInput.style.display = (scheduleMode !== "day" && e.target.value === "once") ? "" : "none";
+    const customRow = document.getElementById("schedCustomDaysRow");
+    if (customRow) customRow.style.display = e.target.value === "custom" ? "" : "none";
+  });
+
+  mainView.querySelectorAll("[data-custom-dow]").forEach((el) =>
+    el.addEventListener("click", () => el.classList.toggle("is-on")));
+
+  document.getElementById("schedStartInput")?.addEventListener("change", (e) => {
+    const endEl = document.getElementById("schedEndInput");
+    if (endEl && e.target.value && (!endEl.value || toMin(endEl.value) <= toMin(e.target.value))) {
+      endEl.value = fromMin(toMin(e.target.value) + 60);
+    }
+  });
+
+  mainView.querySelectorAll("[data-fill-gap]").forEach((el) =>
+    el.addEventListener("click", () => {
+      const [s, e] = el.dataset.fillGap.split("|");
+      editingScheduleId = null;
+      prefillTimes = { start_time: s, end_time: e };
+      scheduleError = "";
+      render();
+      mainView.querySelector("#scheduleForm input[name='title']")?.focus();
+    }));
+
+  mainView.querySelectorAll("[data-toggle-sched]").forEach((el) =>
+    el.addEventListener("change", async () => {
+      await api(`/api/tin/schedule/${el.dataset.toggleSched}/status`, "POST", {
+        date: el.dataset.schedDate || selectedDate || data.today,
+        status: el.checked ? "done" : "planned",
+      });
+      load();
+    }));
+
+  mainView.querySelectorAll("[data-status-sched]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      await api(`/api/tin/schedule/${el.dataset.statusSched}/status`, "POST", {
+        date: el.dataset.schedDate || selectedDate || data.today,
+        status: el.dataset.nextStatus,
+      });
+      load();
+    }));
+
+  mainView.querySelectorAll("[data-edit-sched]").forEach((el) =>
+    el.addEventListener("click", () => {
+      editingScheduleId = Number(el.dataset.editSched);
+      editScope = scheduleMode === "day" ? "day" : "template";
+      prefillTimes = null;
+      scheduleError = "";
+      render();
+      document.getElementById("scheduleBuilderCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      mainView.querySelector("#scheduleForm input[name='title']")?.focus();
+    }));
+
+  document.getElementById("cancelEditSched")?.addEventListener("click", () => {
+    editingScheduleId = null;
+    prefillTimes = null;
+    scheduleError = "";
+    render();
+  });
+
+  mainView.querySelectorAll("[data-del-sched]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      const id = Number(el.dataset.delSched);
+      if (editingScheduleId === id) editingScheduleId = null;
+      await api(`/api/tin/schedule/${id}`, "DELETE");
+      load();
+    }));
+
+  document.getElementById("scheduleForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    scheduleError = "";
+    const errBox = document.getElementById("schedErrorBox");
+    if (errBox) errBox.style.display = "none";
+    const payload = Object.fromEntries(new FormData(e.target));
+    payload.today = localTodayIso();
+    if (payload.recurrence === "custom") {
+      const picked = [...mainView.querySelectorAll("[data-custom-dow].is-on")].map((b) => Number(b.dataset.customDow));
+      if (picked.length === 0) {
+        scheduleError = "Pick at least one day of the week.";
+        if (errBox) { errBox.textContent = scheduleError; errBox.style.display = ""; }
+        return;
+      }
+      payload.days_of_week = picked;
+    }
+    if (payload.recurrence !== "once") delete payload.specific_date;
+    else if (!payload.specific_date) payload.specific_date = selectedDate || data.today;
+
+    try {
+      if (editingScheduleId) {
+        const allKnown = [...(data.schedule_for_date || []), ...(data.routines || [])];
+        const edItem = allKnown.find((x) => x.id === editingScheduleId);
+        const doDayOverride = scheduleMode === "day" && edItem && edItem.recurrence !== "once" && editScope === "day";
+        if (doDayOverride) {
+          payload.date = selectedDate || data.today;
+          await api(`/api/tin/schedule/${editingScheduleId}/override-day`, "POST", payload);
+        } else {
+          await api(`/api/tin/schedule/${editingScheduleId}`, "PATCH", payload);
+        }
+        editingScheduleId = null;
+      } else {
+        await api("/api/tin/schedule", "POST", payload);
+        if (payload.recurrence === "once" && payload.specific_date) {
+          selectedDate = payload.specific_date;
+          scheduleMode = "day";
+        }
+      }
+      prefillTimes = null;
+      await load();
+    } catch (err) {
+      scheduleError = err.message || "Could not save time block.";
+      if (errBox) {
+        errBox.textContent = scheduleError;
+        errBox.style.display = "";
+      }
+    }
+  });
+
+  // Sparks interactions
+  document.getElementById("sparkLensSelect")?.addEventListener("change", (e) => {
+    const card = document.getElementById("sparkBuilderCard");
+    if (!card) return;
+    card.classList.remove("card--peach", "card--sky", "card--mint", "card--violet", "card--lime");
+    card.classList.add(lensCardWashClass(e.target.value));
+  });
+
+  document.getElementById("sparkForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    sparkToast = "";
+    const payload = Object.fromEntries(new FormData(e.target));
+    if (editingSparkId) {
+      await api(`/api/tin/sparks/${editingSparkId}`, "PATCH", payload);
+      editingSparkId = null;
+    } else {
+      await api("/api/tin/sparks", "POST", payload);
+    }
+    await load();
+  });
+
+  document.getElementById("cancelEditSpark")?.addEventListener("click", () => {
+    editingSparkId = null;
+    render();
+  });
+
+  mainView.querySelectorAll("[data-spark-filter]").forEach((el) =>
+    el.addEventListener("click", () => {
+      sparkLensFilter = el.dataset.sparkFilter;
+      render();
+    }));
+
+  document.getElementById("sparkSearchInput")?.addEventListener("input", (e) => {
+    const pos = e.target.selectionStart;
+    sparkSearch = e.target.value;
+    render();
+    const nextInput = document.getElementById("sparkSearchInput");
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(pos, pos);
+    }
+  });
+
+  mainView.querySelectorAll("[data-shuffle-spark]").forEach((el) =>
+    el.addEventListener("click", () => {
+      sparkShuffleOffset += 1;
+      render();
+    }));
+
+  mainView.querySelectorAll("[data-recall-spark]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      await api(`/api/tin/sparks/${el.dataset.recallSpark}`, "PATCH", { recalled: true, today: localTodayIso() });
+      sparkShuffleOffset += 1;
+      await load();
+    }));
+
+  mainView.querySelectorAll("[data-spark-sort]").forEach((el) =>
+    el.addEventListener("click", () => {
+      sparkSort = el.dataset.sparkSort;
+      render();
+    }));
+
+  mainView.querySelectorAll("[data-rate-spark]").forEach((el) =>
+    el.addEventListener("change", async () => {
+      await api(`/api/tin/sparks/${el.dataset.rateSpark}`, "PATCH", { importance: Number(el.value) });
+      await load();
+    }));
+
+  mainView.querySelectorAll("[data-edit-spark]").forEach((el) =>
+    el.addEventListener("click", () => {
+      editingSparkId = Number(el.dataset.editSpark);
+      render();
+      document.getElementById("sparkBuilderCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      mainView.querySelector("#sparkForm textarea[name='insight']")?.focus();
+    }));
+
+  mainView.querySelectorAll("[data-del-spark]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      const id = Number(el.dataset.delSpark);
+      if (editingSparkId === id) editingSparkId = null;
+      await api(`/api/tin/sparks/${id}`, "DELETE");
+      await load();
+    }));
+
+  mainView.querySelectorAll("[data-spark-to-note]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      const sp = (data.sparks || []).find((x) => x.id === Number(el.dataset.sparkToNote));
+      if (!sp) return;
+      const titleWords = sp.insight.split(/\s+/).slice(0, 7).join(" ");
+      const title = titleWords.length < sp.insight.length ? `${titleWords}…` : titleWords;
+      const mdLines = [
+        `> ${sp.insight}`,
+        sp.takeaway ? `\n**How to apply:** ${sp.takeaway}` : "",
+        sp.source ? `\n**Source:** ${sp.source}` : "",
+        `\n**Lens:** #${sp.lens.toLowerCase()}`,
+      ].filter(Boolean).join("\n");
+      const noteId = `spark_${sp.id}`;
+      await fetch(`/api/notes/${noteId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: noteId,
+          title,
+          folder: "Sparks",
+          content: mdLines,
+          html: "",
+          tags: [sp.lens.toLowerCase(), "spark"],
+        }),
+      });
+      sparkToast = "Saved to LimePane Notes under folder “Sparks”.";
+      render();
+    }));
+
+  // Todos, Habits, Goals, Finance, Journal
   mainView.querySelectorAll("[data-toggle-todo]").forEach((el) =>
     el.addEventListener("change", async () => { await api(`/api/tin/todos/${el.dataset.toggleTodo}`, "PATCH", { is_done: el.checked }); load(); }));
   mainView.querySelectorAll("[data-del-todo]").forEach((el) =>
     el.addEventListener("click", async () => { await api(`/api/tin/todos/${el.dataset.delTodo}`, "DELETE"); load(); }));
   mainView.querySelectorAll("[data-toggle-habit]").forEach((el) =>
-    el.addEventListener("change", async () => { await api(`/api/tin/habits/${el.dataset.toggleHabit}/toggle`, "POST", { done: el.checked }); load(); }));
+    el.addEventListener("change", async () => { await api(`/api/tin/habits/${el.dataset.toggleHabit}/toggle`, "POST", { done: el.checked, date: localTodayIso() }); load(); }));
   mainView.querySelectorAll("[data-del-habit]").forEach((el) =>
     el.addEventListener("click", async () => { await api(`/api/tin/habits/${el.dataset.delHabit}`, "DELETE"); load(); }));
   mainView.querySelectorAll("[data-goal-pct]").forEach((el) =>
@@ -249,8 +1500,142 @@ function bind() {
     el.addEventListener("click", async () => { await api(`/api/tin/goals/${el.dataset.delGoal}`, "DELETE"); load(); }));
   mainView.querySelectorAll("[data-del-fin]").forEach((el) =>
     el.addEventListener("click", async () => { await api(`/api/tin/finance/${el.dataset.delFin}`, "DELETE"); load(); }));
+
+  // Journal interactions (Cards + Mood Swatches + Full-Screen Writer)
+  const openNewJournal = () => {
+    journalEditor = {
+      id: null,
+      title: "",
+      content: "",
+      entry_date: localTodayIso(),
+      mood: "",
+      energy: "",
+      card_color: randomJournalColor(),
+    };
+    render();
+    document.getElementById("jwTitle")?.focus();
+  };
+  document.getElementById("openNewJournalBtn")?.addEventListener("click", openNewJournal);
+  document.getElementById("openNewJournalEmptyBtn")?.addEventListener("click", openNewJournal);
+
+  mainView.querySelectorAll("[data-j-filter]").forEach((el) =>
+    el.addEventListener("click", () => {
+      journalFilter = el.dataset.jFilter;
+      render();
+    }));
+
+  document.getElementById("journalSearchInput")?.addEventListener("input", (e) => {
+    const pos = e.target.selectionStart;
+    journalSearch = e.target.value;
+    render();
+    const nextInput = document.getElementById("journalSearchInput");
+    if (nextInput) {
+      nextInput.focus();
+      nextInput.setSelectionRange(pos, pos);
+    }
+  });
+
+  mainView.querySelectorAll("[data-stop-open]").forEach((el) =>
+    el.addEventListener("click", (e) => e.stopPropagation()));
+
+  mainView.querySelectorAll("[data-open-journal]").forEach((el) =>
+    el.addEventListener("click", () => {
+      const entry = (data.journal || []).find((x) => x.id === Number(el.dataset.openJournal));
+      if (!entry) return;
+      journalEditor = {
+        id: entry.id,
+        title: entry.title || "",
+        content: entry.content || "",
+        entry_date: entry.entry_date || localTodayIso(),
+        mood: entry.mood ?? "",
+        energy: entry.energy ?? "",
+        card_color: resolveJournalColor(entry),
+      };
+      render();
+      document.getElementById("jwContent")?.focus();
+    }));
+
+  mainView.querySelectorAll("[data-fav-journal]").forEach((el) =>
+    el.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await api(`/api/tin/journal/${el.dataset.favJournal}`, "PATCH", { is_favorite: el.dataset.favNext === "true" });
+      await load();
+    }));
+
   mainView.querySelectorAll("[data-del-journal]").forEach((el) =>
-    el.addEventListener("click", async () => { await api(`/api/tin/journal/${el.dataset.delJournal}`, "DELETE"); load(); }));
+    el.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      await api(`/api/tin/journal/${el.dataset.delJournal}`, "DELETE");
+      await load();
+    }));
+
+  // Full-Screen Writer bindings
+  if (journalEditor) {
+    const syncWriterFields = () => {
+      if (!journalEditor) return;
+      journalEditor.title = document.getElementById("jwTitle")?.value || "";
+      journalEditor.content = document.getElementById("jwContent")?.value || "";
+      journalEditor.entry_date = document.getElementById("jwDate")?.value || localTodayIso();
+      journalEditor.mood = document.getElementById("jwMood")?.value || "";
+      journalEditor.energy = document.getElementById("jwEnergy")?.value || "";
+    };
+
+    document.getElementById("jwContent")?.addEventListener("input", (e) => {
+      const wc = document.getElementById("jwWordCount");
+      if (wc) wc.textContent = `${wordCount(e.target.value)} words`;
+    });
+
+    mainView.querySelectorAll("[data-jw-color]").forEach((el) =>
+      el.addEventListener("click", () => {
+        syncWriterFields();
+        journalEditor.card_color = el.dataset.jwColor;
+        const overlay = document.getElementById("journalWriterOverlay");
+        if (overlay) {
+          JOURNAL_COLORS.forEach(([k]) => overlay.classList.remove(`j-tone--${k}`));
+          overlay.classList.add(`j-tone--${journalEditor.card_color}`);
+        }
+        mainView.querySelectorAll("[data-jw-color]").forEach((b) =>
+          b.classList.toggle("is-active", b.dataset.jwColor === journalEditor.card_color));
+      }));
+
+    document.getElementById("closeJournalWriter")?.addEventListener("click", () => {
+      journalEditor = null;
+      render();
+    });
+
+    document.getElementById("jwDeleteBtn")?.addEventListener("click", async () => {
+      if (!journalEditor?.id) return;
+      await api(`/api/tin/journal/${journalEditor.id}`, "DELETE");
+      journalEditor = null;
+      await load();
+    });
+
+    const saveJournal = async () => {
+      syncWriterFields();
+      if (!journalEditor.content.trim()) {
+        document.getElementById("jwContent")?.focus();
+        return;
+      }
+      const payload = {
+        title: journalEditor.title.trim() || "Untitled Entry",
+        content: journalEditor.content.trim(),
+        entry_date: journalEditor.entry_date,
+        mood: journalEditor.mood || null,
+        energy: journalEditor.energy || null,
+        card_color: journalEditor.card_color,
+        today: localTodayIso(),
+      };
+      if (journalEditor.id) {
+        await api(`/api/tin/journal/${journalEditor.id}`, "PATCH", payload);
+      } else {
+        await api("/api/tin/journal", "POST", payload);
+      }
+      journalEditor = null;
+      await load();
+    };
+
+    document.getElementById("jwSaveBtn")?.addEventListener("click", saveJournal);
+  }
 
   document.getElementById("todoForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -269,14 +1654,33 @@ function bind() {
     e.preventDefault();
     await api("/api/tin/finance", "POST", Object.fromEntries(new FormData(e.target))); load();
   });
-  document.getElementById("journalForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    await api("/api/tin/journal", "POST", Object.fromEntries(new FormData(e.target))); load();
-  });
 }
 
 document.querySelectorAll(".tin-nav button").forEach((b) =>
-  b.addEventListener("click", () => { tab = b.dataset.tab; render(); }));
+  b.addEventListener("click", () => {
+    tab = b.dataset.tab;
+    scheduleError = "";
+    render();
+  }));
+
+document.addEventListener("keydown", (e) => {
+  if (!journalEditor) return;
+  if (e.key === "Escape") {
+    journalEditor = null;
+    render();
+  } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    document.getElementById("jwSaveBtn")?.click();
+  }
+});
+
+// Refresh live "Right now" progress every 30s when user isn't actively typing in a form field
+setInterval(() => {
+  if (!data || (tab !== "today" && tab !== "schedule")) return;
+  const activeTag = document.activeElement?.tagName;
+  if (activeTag === "INPUT" || activeTag === "TEXTAREA" || activeTag === "SELECT") return;
+  render();
+}, 30000);
 
 (async () => {
   await hydrateUser();

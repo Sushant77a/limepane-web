@@ -7,7 +7,7 @@ using TimeIsNow.Application.Interfaces.Services;
 namespace TimeIsNow.API.Controllers;
 
 [ApiController]
-[Route("api/notes")]
+[Route("api/v1/notes")]
 public sealed class NotesController(INotesService notesService) : ControllerBase
 {
     [HttpGet]

@@ -10,14 +10,14 @@ COPY apps/time-is-now/src/ src/
 RUN dotnet publish src/TimeIsNow.API/TimeIsNow.API.csproj -c Release --no-restore -o /publish
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-alpine
-RUN apk add --no-cache python3 postgresql-client
+RUN apk add --no-cache postgresql-client
 COPY --from=api-build /publish /opt/time-is-now
 WORKDIR /app
 COPY . /app
 
-ENV PYTHONUNBUFFERED=1 \
-    AUTH_API_DLL=/opt/time-is-now/TimeIsNow.API.dll \
-    PORT=8000 \
+ENV AUTH_API_DLL=/opt/time-is-now/TimeIsNow.API.dll \
+    ASPNETCORE_URLS=http://0.0.0.0:8000 \
+    WEB_ROOT=/app \
     UPLOADS_DIR=/uploads
 
 EXPOSE 8000

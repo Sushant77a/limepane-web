@@ -3,39 +3,52 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TimeIsNow v2 — LimePane Web</title>
+  <title>TimeIsNow — LimePane Web</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/lp-theme.css?v=final1" />
+  <link rel="stylesheet" href="./styles.css?v=final1" />
+  <script src="/lp-theme.js"></script>
 </head>
 <body>
-  <div class="tin-shell">
-    <header class="tin-top">
-      <div class="tin-brand">
-        <a href="/" class="tin-back" title="Back to LimePane Hub">← Hub</a>
-        <div>
-          <strong>TimeIsNow <span class="lime">v2</span></strong>
-          <small id="todayLabel">Loading…</small>
-        </div>
+  <header class="lp-header">
+    <a href="/" class="lp-brand" title="Back to LimePane Hub">
+      <img src="/favicon.svg" alt="" />
+      <span>LimePane</span>
+      <span class="lp-brand__sep">/</span>
+      <span class="lp-brand__sub">TimeIsNow</span>
+    </a>
+
+    <nav class="lp-nav tin-nav" aria-label="Sections">
+      <button type="button" class="is-active" data-tab="today">Today</button>
+      <button type="button" data-tab="schedule">Schedule</button>
+      <button type="button" data-tab="sparks">Sparks</button>
+      <button type="button" data-tab="todos">Todos</button>
+      <button type="button" data-tab="habits">Habits &amp; Goals</button>
+      <button type="button" data-tab="finance">Finance</button>
+      <button type="button" data-tab="journal">Journal</button>
+    </nav>
+
+    <div class="lp-actions">
+      <button type="button" class="lp-theme-btn" data-lp-theme-toggle>☾ Dark</button>
+      <div class="lp-avatar" id="userBadge" title="Signed in">S</div>
+    </div>
+  </header>
+
+  <main class="lp-wrap tin-shell">
+    <div class="lp-hero">
+      <h1 id="heroTitle">Today</h1>
+      <div class="lp-hero__meta">
+        <time class="lp-hero__big" data-lp-clock></time>
+        <span id="todayLabel" data-lp-date></span>
       </div>
+    </div>
 
-      <nav class="tin-nav" aria-label="Sections">
-        <button type="button" class="is-active" data-tab="today">Today</button>
-        <button type="button" data-tab="todos">Todos</button>
-        <button type="button" data-tab="habits">Habits &amp; Goals</button>
-        <button type="button" data-tab="finance">Finance</button>
-        <button type="button" data-tab="journal">Journal</button>
-        <a href="/notes/" class="tin-back" style="align-self:center">Notes ↗</a>
-      </nav>
+    <div class="tin-main" id="mainView"></div>
+  </main>
 
-      <div class="tin-user" id="userBadge">● User #1</div>
-    </header>
-
-    <main class="tin-main" id="mainView"></main>
-  </div>
-
-  <script type="module" src="./app.js"></script>
+  <script type="module" src="./app.js?v=final1"></script>
 </body>
 </html>

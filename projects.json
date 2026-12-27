@@ -26,11 +26,11 @@
     {
       "id": "time-is-now",
       "name": "TimeIsNow v2",
-      "tagline": "Plan your day, track habits and review your finances.",
-      "category": "Life OS",
+      "tagline": "Daily schedule, Sparks recall, journal, habits and finances.",
+      "category": "Daily OS",
       "bundled": true,
       "stack": [
-        "Bundled",
+        ".NET 10",
         "ES Modules",
         "Postgres"
       ],
@@ -44,6 +44,28 @@
       ],
       "accent": "#7de3ff",
       "cover": "time-is-now.webp"
+    },
+    {
+      "id": "life-os",
+      "name": "TheLifeOs",
+      "tagline": "Check in on your life pulse, quarterly goals and personal review.",
+      "category": "Life OS",
+      "bundled": true,
+      "stack": [
+        ".NET 10",
+        "SVG Radar",
+        "Postgres"
+      ],
+      "url": "/life-os/",
+      "db": "personal-postgres / the_system (lifeos_*)",
+      "quickLinks": [
+        {
+          "label": "Life Pulse",
+          "url": "/life-os/"
+        }
+      ],
+      "accent": "#ffb38a",
+      "cover": "life-os.webp"
     }
   ],
   "maxSlots": 4

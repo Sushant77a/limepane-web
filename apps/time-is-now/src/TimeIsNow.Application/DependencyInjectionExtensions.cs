@@ -24,6 +24,9 @@ public static class DependencyInjectionExtensions
         services.AddScoped<Interfaces.Services.IWeeklyBriefingService, Services.WeeklyBriefingService>();
         services.AddScoped<Services.TemplateNarrativeService>();
         services.AddScoped<Services.TemplatePlanGenerator>();
+        services.AddScoped<Interfaces.Services.ITinWorkspaceService, Services.TinWorkspaceService>();
+        services.AddScoped<Interfaces.Services.ILifeOsService, Services.LifeOsService>();
+        services.AddScoped<Interfaces.Services.IHubNotesService, Services.HubNotesService>();
         return services;
     }
 }
