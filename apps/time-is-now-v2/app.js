@@ -467,69 +467,16 @@ function protocolProgress(proto, todayIso) {
   return { day, dur, pct, isFinished };
 }
 
-function renderTodayYesAndProtocol() {
-  const yesLogs = data.yes_logs || [];
-  const weekStart = getWeekStartIso(data.today);
-  const weekYes = yesLogs.filter((y) => y.entry_date >= weekStart);
-  const weekCount = weekYes.length;
-  const segments = Array.from({ length: yesWeeklyTarget }, (_, i) =>
-    `<span class="yes-seg ${i < weekCount ? "is-filled" : ""}"></span>`
-  ).join("");
-
+function renderTodayProtocolCard() {
   const activeProtos = (data.protocols || []).filter((p) => p.status === "active");
   const primaryProto = activeProtos[0] || null;
 
-  const yesCardHtml = `
-    <section class="yes-card sched-font">
-      <div class="yes-card__head">
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-          <h2 style="margin:0;">Say YES</h2>
-          <span class="pill pill--yes-quota">${weekCount} / ${yesWeeklyTarget} this week</span>
-        </div>
-        <div style="display:flex;align-items:center;gap:8px;">
-          <button type="button" class="btn yes-add-btn" id="toggleTodayYesBtn">${yesQuickOpen ? "Close" : "+ Said YES"}</button>
-        </div>
-      </div>
-      <div class="yes-meter" aria-label="${weekCount} of ${yesWeeklyTarget} YESes this week">${segments}</div>
-      ${yesQuickOpen ? `
-        <form id="todayYesForm" class="yes-quick-form">
-          <input name="what" placeholder="What did you say YES to?" required />
-          <div class="yes-cat-row" role="radiogroup" aria-label="Category">
-            ${YES_CATEGORIES.map((c) => `
-              <button type="button" class="yes-cat-chip ${yesSelectedCategory === c ? "is-active" : ""}" data-yes-cat="${c}">${c}</button>
-            `).join("")}
-          </div>
-          <div class="add-row" style="margin-bottom:0;">
-            <input class="grow" name="feeling" placeholder="How did it feel after? (optional)…" />
-            <button class="btn" type="submit">Save YES</button>
-          </div>
-        </form>
-      ` : ""}
-      <div class="yes-mini-list">
-        ${yesLogs.slice(0, 3).map((y) => `
-          <div class="yes-mini-item">
-            <span class="yes-mini-item__text">${esc(y.what)}</span>
-            <div class="yes-mini-item__meta">
-              <span class="${yesCatClass(y.category)}">${esc(y.category)}</span>
-              <span class="spark-card__date">${fmtShortDate(y.entry_date)}</span>
-            </div>
-          </div>
-        `).join("") || `<div class="empty" style="padding:14px 4px;">Next time your reflex says “no”, pause, say YES, and log it here.</div>`}
-      </div>
-      <div class="yes-card__foot">
-        <span class="spark-card__date">${yesLogs.length} total ${yesLogs.length === 1 ? "YES" : "YESes"} logged</span>
-        <button type="button" class="link-btn" data-jump-tab="habits">Full YES log ↗</button>
-      </div>
-    </section>
-  `;
-
-  let protoCardHtml = "";
   if (primaryProto) {
     const prog = protocolProgress(primaryProto, data.today);
     const steps = Array.isArray(primaryProto.steps) ? primaryProto.steps : [];
     const doneSet = new Set(primaryProto.done_today_steps || []);
     const doneTodayCount = steps.filter((st) => doneSet.has(st.id)).length;
-    protoCardHtml = `
+    return `
       <section class="proto-card proto-card--${esc(primaryProto.accent || "emerald")} sched-font">
         <div class="proto-card__head">
           <div style="min-width:0;">
@@ -559,24 +506,22 @@ function renderTodayYesAndProtocol() {
         </div>
       </section>
     `;
-  } else {
-    protoCardHtml = `
-      <section class="proto-card proto-card--emerald sched-font">
-        <div class="proto-card__head">
-          <div>
-            <div class="proto-card__eyebrow">Podcast &amp; Book Routines</div>
-            <h2 style="margin:4px 0 0;">Active Protocol</h2>
-          </div>
-          <button type="button" class="btn" data-new-proto-jump>+ New Protocol</button>
-        </div>
-        <div class="empty" style="padding:18px 4px;">
-          Heard a morning routine, focus sprint, or health habit on a podcast? Turn it into a finite 7–30 day experiment and track its daily steps right here.
-        </div>
-      </section>
-    `;
   }
 
-  return `<div class="grid-2" style="align-items:stretch;">${yesCardHtml}${protoCardHtml}</div>`;
+  return `
+    <section class="proto-card proto-card--emerald sched-font">
+      <div class="proto-card__head">
+        <div>
+          <div class="proto-card__eyebrow">Podcast &amp; Book Routines</div>
+          <h2 style="margin:4px 0 0;">Active Protocol</h2>
+        </div>
+        <button type="button" class="btn" data-new-proto-jump>+ New Protocol</button>
+      </div>
+      <div class="empty" style="padding:18px 4px;">
+        Heard a morning routine, focus sprint, or health habit on a podcast? Turn it into a finite 7–30 day experiment and track its daily steps right here.
+      </div>
+    </section>
+  `;
 }
 
 function suggestDefaultTimes(items) {
@@ -720,7 +665,7 @@ function renderToday() {
       </div>
     </section>
 
-    ${renderTodayYesAndProtocol()}
+    ${renderTodayProtocolCard()}
 
     ${renderTodaySparkCard()}
 
@@ -1446,49 +1391,6 @@ function renderHabits() {
               : "No active protocols yet — click “+ New Protocol” above or promote any saved Spark into a 7–30 day experiment."}</div>
           </section>
         `}
-      </section>
-
-      <section class="yes-card">
-        <div class="yes-card__head">
-          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-            <h2 style="margin:0;">Say YES Log</h2>
-            <span class="pill pill--yes-quota">${weekCount} / ${yesWeeklyTarget} this week</span>
-          </div>
-          <div class="yes-target-ctrl" title="Weekly Say YES target">
-            <span class="spark-card__date">Weekly goal:</span>
-            <button type="button" class="btn-quiet" data-yes-target="-1" aria-label="Decrease weekly goal">−</button>
-            <strong style="font-size:13.5px;min-width:18px;text-align:center;">${yesWeeklyTarget}</strong>
-            <button type="button" class="btn-quiet" data-yes-target="1" aria-label="Increase weekly goal">+</button>
-          </div>
-        </div>
-        <div class="yes-meter">${segments}</div>
-        <form id="habitsYesForm" class="yes-quick-form" style="margin-top:4px;">
-          <div class="add-row" style="margin-bottom:0;">
-            <input class="grow" name="what" placeholder="What did you say YES to instead of dodging?" required />
-            <input class="grow" name="feeling" placeholder="How did it feel after? (optional)" />
-            <button class="btn" type="submit">+ Log YES</button>
-          </div>
-          <div class="yes-cat-row" role="radiogroup" aria-label="Category">
-            ${YES_CATEGORIES.map((c) => `
-              <button type="button" class="yes-cat-chip ${yesSelectedCategory === c ? "is-active" : ""}" data-yes-cat="${c}">${c}</button>
-            `).join("")}
-          </div>
-        </form>
-        <div class="yes-timeline">
-          ${yesLogs.map((y) => `
-            <div class="yes-row">
-              <div class="yes-row__main">
-                <div class="yes-row__what">${esc(y.what)}</div>
-                ${y.feeling ? `<div class="yes-row__feeling">“${esc(y.feeling)}”</div>` : ""}
-              </div>
-              <div class="yes-row__meta">
-                <span class="${yesCatClass(y.category)}">${esc(y.category)}</span>
-                <span class="spark-card__date">${fmtShortDate(y.entry_date)}</span>
-                <button type="button" class="btn-del" data-del-yes="${y.id}">Remove</button>
-              </div>
-            </div>
-          `).join("") || `<div class="empty" style="padding:16px 4px;">No YES moments logged yet — start building proof that saying YES pays off.</div>`}
-        </div>
       </section>
 
       <div class="grid-2">
