@@ -134,6 +134,29 @@ public sealed class TinWorkspaceRepository(string connectionString) : ITinWorksp
                      to_char(created_at, 'YYYY-MM-DD') AS created_date, created_at
               FROM tin_sparks WHERE user_id = @uid
             ) sp
+          ), '[]'::json),
+          'yes_logs', COALESCE((
+            SELECT json_agg(y ORDER BY y.entry_date DESC, y.id DESC)
+            FROM (
+              SELECT id, what, category, feeling, entry_date::text AS entry_date, created_at
+              FROM tin_yes_logs WHERE user_id = @uid AND archived_at IS NULL
+              ORDER BY entry_date DESC, id DESC LIMIT 60
+            ) y
+          ), '[]'::json),
+          'protocols', COALESCE((
+            SELECT json_agg(p ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 WHEN 'completed' THEN 2 ELSE 3 END, p.id DESC)
+            FROM (
+              SELECT pr.id, pr.title, pr.source, pr.source_url, pr.duration_days,
+                     pr.start_date::text AS start_date, pr.accent, pr.steps, pr.status, pr.spark_id,
+                     COALESCE((
+                       SELECT json_agg(pl.step_id)
+                       FROM tin_protocol_logs pl
+                       WHERE pl.protocol_id = pr.id AND pl.log_date = @today::date
+                     ), '[]'::json) AS done_today_steps,
+                     (SELECT COUNT(DISTINCT pl.log_date)::int FROM tin_protocol_logs pl WHERE pl.protocol_id = pr.id) AS active_days
+              FROM tin_protocols pr
+              WHERE pr.user_id = @uid AND pr.archived_at IS NULL
+            ) p
           ), '[]'::json)
         )::text;
         """;
@@ -493,6 +516,100 @@ public sealed class TinWorkspaceRepository(string connectionString) : ITinWorksp
 
     public Task DeleteSparkAsync(int userId, int id, CancellationToken ct = default) =>
         ExecAsync("DELETE FROM tin_sparks WHERE id = @id AND user_id = @uid;", cmd =>
+        {
+            cmd.Parameters.AddWithValue("id", id);
+            cmd.Parameters.AddWithValue("uid", userId);
+        }, ct);
+
+    public Task<string> CreateYesLogAsync(int userId, string what, string category, string feeling, string entryDate, CancellationToken ct = default) =>
+        ScalarJsonAsync("""
+            INSERT INTO tin_yes_logs (user_id, what, category, feeling, entry_date)
+            VALUES (@uid, @what, @cat, @feeling, @edate::date)
+            RETURNING json_build_object(
+              'id', id, 'what', what, 'category', category, 'feeling', feeling, 'entry_date', entry_date::text
+            )::text;
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("uid", userId);
+            cmd.Parameters.AddWithValue("what", what);
+            cmd.Parameters.AddWithValue("cat", category);
+            cmd.Parameters.AddWithValue("feeling", feeling);
+            cmd.Parameters.AddWithValue("edate", entryDate);
+        }, ct);
+
+    public Task DeleteYesLogAsync(int userId, int id, CancellationToken ct = default) =>
+        ExecAsync("DELETE FROM tin_yes_logs WHERE id = @id AND user_id = @uid;", cmd =>
+        {
+            cmd.Parameters.AddWithValue("id", id);
+            cmd.Parameters.AddWithValue("uid", userId);
+        }, ct);
+
+    public Task<string> CreateProtocolAsync(int userId, string title, string source, string sourceUrl, int durationDays, string startDate, string accent, string stepsJson, int? sparkId, CancellationToken ct = default) =>
+        ScalarJsonAsync("""
+            INSERT INTO tin_protocols (user_id, title, source, source_url, duration_days, start_date, accent, steps, spark_id)
+            VALUES (@uid, @title, @source, @surl, @dur, @sdate::date, @accent, @steps::jsonb, @spark_id)
+            RETURNING json_build_object(
+              'id', id, 'title', title, 'source', source, 'source_url', source_url,
+              'duration_days', duration_days, 'start_date', start_date::text,
+              'accent', accent, 'steps', steps, 'status', status, 'spark_id', spark_id,
+              'done_today_steps', '[]'::json, 'active_days', 0
+            )::text;
+            """, cmd =>
+        {
+            cmd.Parameters.AddWithValue("uid", userId);
+            cmd.Parameters.AddWithValue("title", title);
+            cmd.Parameters.AddWithValue("source", source);
+            cmd.Parameters.AddWithValue("surl", sourceUrl);
+            cmd.Parameters.AddWithValue("dur", (short)durationDays);
+            cmd.Parameters.AddWithValue("sdate", startDate);
+            cmd.Parameters.AddWithValue("accent", accent);
+            cmd.Parameters.AddWithValue("steps", stepsJson);
+            cmd.Parameters.AddWithValue("spark_id", (object?)sparkId ?? DBNull.Value);
+        }, ct);
+
+    public Task UpdateProtocolAsync(int userId, int id, string? title, string? source, string? sourceUrl, int? durationDays, string? accent, string? stepsJson, string? status, CancellationToken ct = default)
+    {
+        var sets = new List<string>();
+        return ExecAsync("", cmd =>
+        {
+            if (title is not null) { sets.Add("title = @title"); cmd.Parameters.AddWithValue("title", title); }
+            if (source is not null) { sets.Add("source = @source"); cmd.Parameters.AddWithValue("source", source); }
+            if (sourceUrl is not null) { sets.Add("source_url = @surl"); cmd.Parameters.AddWithValue("surl", sourceUrl); }
+            if (durationDays.HasValue) { sets.Add("duration_days = @dur"); cmd.Parameters.AddWithValue("dur", (short)durationDays.Value); }
+            if (accent is not null) { sets.Add("accent = @accent"); cmd.Parameters.AddWithValue("accent", accent); }
+            if (stepsJson is not null) { sets.Add("steps = @steps::jsonb"); cmd.Parameters.AddWithValue("steps", stepsJson); }
+            if (status is not null)
+            {
+                sets.Add("status = @status");
+                cmd.Parameters.AddWithValue("status", status);
+            }
+            if (sets.Count == 0) { cmd.CommandText = "SELECT 1;"; return; }
+            cmd.Parameters.AddWithValue("id", id);
+            cmd.Parameters.AddWithValue("uid", userId);
+            cmd.CommandText = $"UPDATE tin_protocols SET {string.Join(", ", sets)} WHERE id = @id AND user_id = @uid;";
+        }, ct);
+    }
+
+    public Task ToggleProtocolStepAsync(int userId, int id, string logDate, string stepId, bool done, CancellationToken ct = default)
+    {
+        var sql = done
+            ? """
+              INSERT INTO tin_protocol_logs (protocol_id, user_id, log_date, step_id)
+              SELECT id, user_id, @ldate::date, @step_id FROM tin_protocols WHERE id = @id AND user_id = @uid
+              ON CONFLICT (protocol_id, log_date, step_id) DO NOTHING;
+              """
+            : "DELETE FROM tin_protocol_logs WHERE protocol_id = @id AND user_id = @uid AND log_date = @ldate::date AND step_id = @step_id;";
+        return ExecAsync(sql, cmd =>
+        {
+            cmd.Parameters.AddWithValue("id", id);
+            cmd.Parameters.AddWithValue("uid", userId);
+            cmd.Parameters.AddWithValue("ldate", logDate);
+            cmd.Parameters.AddWithValue("step_id", stepId);
+        }, ct);
+    }
+
+    public Task DeleteProtocolAsync(int userId, int id, CancellationToken ct = default) =>
+        ExecAsync("DELETE FROM tin_protocols WHERE id = @id AND user_id = @uid;", cmd =>
         {
             cmd.Parameters.AddWithValue("id", id);
             cmd.Parameters.AddWithValue("uid", userId);

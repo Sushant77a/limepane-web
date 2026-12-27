@@ -36,4 +36,12 @@ public interface ITinWorkspaceRepository
     Task<string> CreateSparkAsync(int userId, string insight, string takeaway, string source, string sourceUrl, string lens, int importance, CancellationToken ct = default);
     Task UpdateSparkAsync(int userId, int id, int? importance, bool recalled, string? recallDate, string? insight, string? takeaway, string? source, string? sourceUrl, string? lens, bool? archived, CancellationToken ct = default);
     Task DeleteSparkAsync(int userId, int id, CancellationToken ct = default);
+
+    Task<string> CreateYesLogAsync(int userId, string what, string category, string feeling, string entryDate, CancellationToken ct = default);
+    Task DeleteYesLogAsync(int userId, int id, CancellationToken ct = default);
+
+    Task<string> CreateProtocolAsync(int userId, string title, string source, string sourceUrl, int durationDays, string startDate, string accent, string stepsJson, int? sparkId, CancellationToken ct = default);
+    Task UpdateProtocolAsync(int userId, int id, string? title, string? source, string? sourceUrl, int? durationDays, string? accent, string? stepsJson, string? status, CancellationToken ct = default);
+    Task ToggleProtocolStepAsync(int userId, int id, string logDate, string stepId, bool done, CancellationToken ct = default);
+    Task DeleteProtocolAsync(int userId, int id, CancellationToken ct = default);
 }

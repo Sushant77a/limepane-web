@@ -351,4 +351,102 @@ public sealed partial class TinWorkspaceService(ITinWorkspaceRepository repo) : 
         await repo.DeleteSparkAsync(userId, id, ct);
         return new TinResult(200, OkJson);
     }
+
+    private static readonly HashSet<string> ValidYesCategories = new(StringComparer.Ordinal)
+        { "Social", "New", "Discomfort", "Spontaneous" };
+
+    private static readonly HashSet<string> ValidProtocolAccents = new(StringComparer.Ordinal)
+        { "emerald", "coral", "sky", "violet", "amber", "lime" };
+
+    private static readonly HashSet<string> ValidProtocolStatuses = new(StringComparer.Ordinal)
+        { "active", "paused", "completed", "archived" };
+
+    private static string NormalizeStepsJson(JsonElement body)
+    {
+        var list = new List<object>();
+        if (body.TryGetProperty("steps", out var prop) && prop.ValueKind == JsonValueKind.Array)
+        {
+            var idx = 1;
+            foreach (var item in prop.EnumerateArray())
+            {
+                string label = item.ValueKind == JsonValueKind.String
+                    ? (item.GetString() ?? "").Trim()
+                    : (item.ValueKind == JsonValueKind.Object && item.TryGetProperty("label", out var lp) && lp.ValueKind == JsonValueKind.String
+                        ? (lp.GetString() ?? "").Trim()
+                        : "");
+                if (string.IsNullOrWhiteSpace(label)) continue;
+                string stepId = item.ValueKind == JsonValueKind.Object && item.TryGetProperty("id", out var ip) && ip.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(ip.GetString())
+                    ? ip.GetString()!.Trim()
+                    : $"s{idx}";
+                list.Add(new { id = stepId, label });
+                idx++;
+                if (list.Count >= 8) break;
+            }
+        }
+        return JsonSerializer.Serialize(list);
+    }
+
+    public async Task<TinResult> CreateYesLogAsync(int userId, JsonElement body, CancellationToken ct = default)
+    {
+        var what = Str(body, "what");
+        if (string.IsNullOrEmpty(what)) return Bad("Write what you said YES to.");
+        var category = Str(body, "category", "Social");
+        if (!ValidYesCategories.Contains(category)) category = "Social";
+        var feeling = Str(body, "feeling");
+        var entryDate = CleanDate(Str(body, "entry_date")) ?? DateTime.UtcNow.ToString("yyyy-MM-dd");
+        return new TinResult(201, await repo.CreateYesLogAsync(userId, what, category, feeling, entryDate, ct));
+    }
+
+    public async Task<TinResult> DeleteYesLogAsync(int userId, int id, CancellationToken ct = default)
+    {
+        await repo.DeleteYesLogAsync(userId, id, ct);
+        return new TinResult(200, OkJson);
+    }
+
+    public async Task<TinResult> CreateProtocolAsync(int userId, JsonElement body, CancellationToken ct = default)
+    {
+        var title = Str(body, "title");
+        if (string.IsNullOrEmpty(title)) return Bad("Protocol title is required.");
+        var source = Str(body, "source");
+        var sourceUrl = Str(body, "source_url");
+        var durationDays = Math.Clamp(NullableInt(body, "duration_days") ?? 14, 1, 365);
+        var startDate = CleanDate(Str(body, "start_date")) ?? DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var accent = Str(body, "accent", "emerald");
+        if (!ValidProtocolAccents.Contains(accent)) accent = "emerald";
+        var stepsJson = NormalizeStepsJson(body);
+        var sparkId = NullableInt(body, "spark_id");
+        return new TinResult(201, await repo.CreateProtocolAsync(userId, title, source, sourceUrl, durationDays, startDate, accent, stepsJson, sparkId, ct));
+    }
+
+    public async Task<TinResult> UpdateProtocolAsync(int userId, int id, JsonElement body, CancellationToken ct = default)
+    {
+        string? title = HasProp(body, "title") ? Str(body, "title") : null;
+        if (title is not null && string.IsNullOrEmpty(title)) return Bad("Title cannot be empty.");
+        string? source = HasProp(body, "source") ? Str(body, "source") : null;
+        string? sourceUrl = HasProp(body, "source_url") ? Str(body, "source_url") : null;
+        int? durationDays = HasProp(body, "duration_days") ? Math.Clamp(NullableInt(body, "duration_days") ?? 14, 1, 365) : null;
+        string? accent = HasProp(body, "accent") ? Str(body, "accent", "emerald") : null;
+        if (accent is not null && !ValidProtocolAccents.Contains(accent)) accent = "emerald";
+        string? stepsJson = HasProp(body, "steps") ? NormalizeStepsJson(body) : null;
+        string? status = HasProp(body, "status") ? Str(body, "status", "active") : null;
+        if (status is not null && !ValidProtocolStatuses.Contains(status)) status = "active";
+        await repo.UpdateProtocolAsync(userId, id, title, source, sourceUrl, durationDays, accent, stepsJson, status, ct);
+        return new TinResult(200, OkJson);
+    }
+
+    public async Task<TinResult> ToggleProtocolStepAsync(int userId, int id, JsonElement body, CancellationToken ct = default)
+    {
+        var stepId = Str(body, "step_id");
+        if (string.IsNullOrEmpty(stepId)) return Bad("step_id is required.");
+        var logDate = CleanDate(Str(body, "log_date")) ?? DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var done = Bool(body, "done");
+        await repo.ToggleProtocolStepAsync(userId, id, logDate, stepId, done, ct);
+        return new TinResult(200, OkJson);
+    }
+
+    public async Task<TinResult> DeleteProtocolAsync(int userId, int id, CancellationToken ct = default)
+    {
+        await repo.DeleteProtocolAsync(userId, id, ct);
+        return new TinResult(200, OkJson);
+    }
 }

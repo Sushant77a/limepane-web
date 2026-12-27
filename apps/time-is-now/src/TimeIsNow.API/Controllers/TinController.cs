@@ -126,4 +126,28 @@ public sealed class TinController(ITinWorkspaceService tin) : ControllerBase
     [HttpDelete("sparks/{id:int}")]
     public async Task<IActionResult> DeleteSpark(int id, CancellationToken ct) =>
         JsonRes(await tin.DeleteSparkAsync(ResolveUserId(), id, ct));
+
+    [HttpPost("yes-logs")]
+    public async Task<IActionResult> CreateYesLog([FromBody] JsonElement body, CancellationToken ct) =>
+        JsonRes(await tin.CreateYesLogAsync(ResolveUserId(), body, ct));
+
+    [HttpDelete("yes-logs/{id:int}")]
+    public async Task<IActionResult> DeleteYesLog(int id, CancellationToken ct) =>
+        JsonRes(await tin.DeleteYesLogAsync(ResolveUserId(), id, ct));
+
+    [HttpPost("protocols")]
+    public async Task<IActionResult> CreateProtocol([FromBody] JsonElement body, CancellationToken ct) =>
+        JsonRes(await tin.CreateProtocolAsync(ResolveUserId(), body, ct));
+
+    [HttpPatch("protocols/{id:int}")]
+    public async Task<IActionResult> UpdateProtocol(int id, [FromBody] JsonElement body, CancellationToken ct) =>
+        JsonRes(await tin.UpdateProtocolAsync(ResolveUserId(), id, body, ct));
+
+    [HttpPost("protocols/{id:int}/toggle")]
+    public async Task<IActionResult> ToggleProtocolStep(int id, [FromBody] JsonElement body, CancellationToken ct) =>
+        JsonRes(await tin.ToggleProtocolStepAsync(ResolveUserId(), id, body, ct));
+
+    [HttpDelete("protocols/{id:int}")]
+    public async Task<IActionResult> DeleteProtocol(int id, CancellationToken ct) =>
+        JsonRes(await tin.DeleteProtocolAsync(ResolveUserId(), id, ct));
 }

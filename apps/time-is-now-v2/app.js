@@ -85,6 +85,13 @@ let sparkSearch = "";
 let sparkShuffleOffset = 0;
 let editingSparkId = null;
 let sparkToast = "";
+let yesQuickOpen = false;
+let yesSelectedCategory = "Social";
+let yesWeeklyTarget = Math.max(1, Math.min(14, Number(localStorage.getItem("tin_yes_target") || 3)));
+let protoFormOpen = false;
+let editingProtoId = null;
+let protoDraft = null; // { title, source, source_url, source_ts, duration_days, accent, stepsText, spark_id }
+let protoShowArchived = false;
 let journalSearch = "";
 let journalFilter = "all"; // "all" | "fav"
 let journalEditor = null; // null | { id: number|null, title, content, entry_date, mood, energy, card_color }
@@ -423,6 +430,155 @@ function renderSparkLinkBtn(spark) {
   return `<a class="btn-quiet spark-link-btn" href="${esc(info.href)}" target="_blank" rel="noopener noreferrer" title="Open source link">Source ↗</a>`;
 }
 
+const YES_CATEGORIES = ["Social", "New", "Discomfort", "Spontaneous"];
+const PROTO_ACCENTS = [
+  ["emerald", "Emerald"],
+  ["coral", "Coral"],
+  ["sky", "Sky"],
+  ["violet", "Violet"],
+  ["amber", "Amber"],
+  ["lime", "Lime"],
+];
+
+function getWeekStartIso(todayIso) {
+  const d = new Date(`${todayIso}T00:00:00`);
+  const day = d.getDay(); // 0=Sun..6=Sat
+  const diff = day === 0 ? -6 : 1 - day; // Monday start
+  d.setDate(d.getDate() + diff);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function yesCatClass(cat) {
+  const c = (cat || "social").toLowerCase();
+  if (c === "social") return "pill pill--yes-social";
+  if (c === "new") return "pill pill--yes-new";
+  if (c === "discomfort") return "pill pill--yes-discomfort";
+  return "pill pill--yes-spontaneous";
+}
+
+function protocolProgress(proto, todayIso) {
+  const start = new Date(`${proto.start_date || todayIso}T00:00:00`);
+  const now = new Date(`${todayIso}T00:00:00`);
+  const diff = Math.floor((now - start) / 86400000);
+  const dur = Math.max(1, Number(proto.duration_days || 14));
+  const day = Math.max(1, Math.min(dur, diff + 1));
+  const pct = Math.min(100, Math.round((day / dur) * 100));
+  const isFinished = diff + 1 > dur;
+  return { day, dur, pct, isFinished };
+}
+
+function renderTodayYesAndProtocol() {
+  const yesLogs = data.yes_logs || [];
+  const weekStart = getWeekStartIso(data.today);
+  const weekYes = yesLogs.filter((y) => y.entry_date >= weekStart);
+  const weekCount = weekYes.length;
+  const segments = Array.from({ length: yesWeeklyTarget }, (_, i) =>
+    `<span class="yes-seg ${i < weekCount ? "is-filled" : ""}"></span>`
+  ).join("");
+
+  const activeProtos = (data.protocols || []).filter((p) => p.status === "active");
+  const primaryProto = activeProtos[0] || null;
+
+  const yesCardHtml = `
+    <section class="yes-card sched-font">
+      <div class="yes-card__head">
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <h2 style="margin:0;">Say YES</h2>
+          <span class="pill pill--yes-quota">${weekCount} / ${yesWeeklyTarget} this week</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button type="button" class="btn yes-add-btn" id="toggleTodayYesBtn">${yesQuickOpen ? "Close" : "+ Said YES"}</button>
+        </div>
+      </div>
+      <div class="yes-meter" aria-label="${weekCount} of ${yesWeeklyTarget} YESes this week">${segments}</div>
+      ${yesQuickOpen ? `
+        <form id="todayYesForm" class="yes-quick-form">
+          <input name="what" placeholder="What did you say YES to?" required />
+          <div class="yes-cat-row" role="radiogroup" aria-label="Category">
+            ${YES_CATEGORIES.map((c) => `
+              <button type="button" class="yes-cat-chip ${yesSelectedCategory === c ? "is-active" : ""}" data-yes-cat="${c}">${c}</button>
+            `).join("")}
+          </div>
+          <div class="add-row" style="margin-bottom:0;">
+            <input class="grow" name="feeling" placeholder="How did it feel after? (optional)…" />
+            <button class="btn" type="submit">Save YES</button>
+          </div>
+        </form>
+      ` : ""}
+      <div class="yes-mini-list">
+        ${yesLogs.slice(0, 3).map((y) => `
+          <div class="yes-mini-item">
+            <span class="yes-mini-item__text">${esc(y.what)}</span>
+            <div class="yes-mini-item__meta">
+              <span class="${yesCatClass(y.category)}">${esc(y.category)}</span>
+              <span class="spark-card__date">${fmtShortDate(y.entry_date)}</span>
+            </div>
+          </div>
+        `).join("") || `<div class="empty" style="padding:14px 4px;">Next time your reflex says “no”, pause, say YES, and log it here.</div>`}
+      </div>
+      <div class="yes-card__foot">
+        <span class="spark-card__date">${yesLogs.length} total ${yesLogs.length === 1 ? "YES" : "YESes"} logged</span>
+        <button type="button" class="link-btn" data-jump-tab="habits">Full YES log ↗</button>
+      </div>
+    </section>
+  `;
+
+  let protoCardHtml = "";
+  if (primaryProto) {
+    const prog = protocolProgress(primaryProto, data.today);
+    const steps = Array.isArray(primaryProto.steps) ? primaryProto.steps : [];
+    const doneSet = new Set(primaryProto.done_today_steps || []);
+    const doneTodayCount = steps.filter((st) => doneSet.has(st.id)).length;
+    protoCardHtml = `
+      <section class="proto-card proto-card--${esc(primaryProto.accent || "emerald")} sched-font">
+        <div class="proto-card__head">
+          <div style="min-width:0;">
+            <div class="proto-card__eyebrow">Active protocol · Day ${prog.day} of ${prog.dur}${activeProtos.length > 1 ? ` · +${activeProtos.length - 1} more` : ""}</div>
+            <h2 style="margin:4px 0 0;">${esc(primaryProto.title)}</h2>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            ${renderSparkLinkBtn(primaryProto)}
+            <button type="button" class="link-btn" data-jump-tab="habits">All ↗</button>
+          </div>
+        </div>
+        <div class="proto-progress"><i style="width:${prog.pct}%"></i></div>
+        <div class="proto-steps">
+          ${steps.map((st) => {
+            const checked = doneSet.has(st.id);
+            return `
+              <label class="proto-step ${checked ? "is-done" : ""}">
+                <input type="checkbox" data-toggle-proto-step="${primaryProto.id}|${esc(st.id)}" ${checked ? "checked" : ""} />
+                <span>${esc(st.label)}</span>
+              </label>
+            `;
+          }).join("") || `<div class="empty" style="padding:12px 4px;">No daily steps added yet.</div>`}
+        </div>
+        <div class="proto-card__foot">
+          <span class="spark-card__date">${doneTodayCount} / ${steps.length} steps today${primaryProto.source ? ` · ${esc(primaryProto.source)}` : ""}</span>
+          <button type="button" class="link-btn" data-jump-tab="habits">Manage protocols ↗</button>
+        </div>
+      </section>
+    `;
+  } else {
+    protoCardHtml = `
+      <section class="proto-card proto-card--emerald sched-font">
+        <div class="proto-card__head">
+          <div>
+            <div class="proto-card__eyebrow">Podcast &amp; Book Routines</div>
+            <h2 style="margin:4px 0 0;">Active Protocol</h2>
+          </div>
+          <button type="button" class="btn" data-new-proto-jump>+ New Protocol</button>
+        </div>
+        <div class="empty" style="padding:18px 4px;">
+          Heard a morning routine, focus sprint, or health habit on a podcast? Turn it into a finite 7–30 day experiment and track its daily steps right here.
+        </div>
+      </section>
+    `;
+  }
+
+  return `<div class="grid-2" style="align-items:stretch;">${yesCardHtml}${protoCardHtml}</div>`;
+}
+
 function suggestDefaultTimes(items) {
   if (prefillTimes) return prefillTimes;
   if (items && items.length > 0) {
@@ -563,6 +719,8 @@ function renderToday() {
         }).join("") || `<div class="empty">No time blocks scheduled today — build your routine in <button type="button" class="link-btn" data-jump-tab="schedule" style="padding:2px 6px;">Schedule ↗</button></div>`}
       </div>
     </section>
+
+    ${renderTodayYesAndProtocol()}
 
     ${renderTodaySparkCard()}
 
@@ -1057,6 +1215,7 @@ function renderSparks() {
                 <div class="spark-row__actions">
                   ${renderSparkLinkBtn(s)}
                   ${renderRateSelect(s)}
+                  <button type="button" class="btn-quiet" data-spark-to-protocol="${s.id}" title="Turn this insight into a 7–30 day daily Protocol">Protocol ↗</button>
                   <button type="button" class="btn-quiet" data-spark-to-note="${s.id}" title="Expand into a full note in LimePane Notes">Notes ↗</button>
                   <button type="button" class="btn-quiet" data-edit-spark="${s.id}">Edit</button>
                   <button type="button" class="btn-quiet" data-archive-spark="${s.id}" data-archive-next="${s.is_archived ? "0" : "1"}">${s.is_archived ? "Restore" : "Archive"}</button>
@@ -1084,6 +1243,7 @@ function renderSparks() {
                   <span class="spark-card__date">${s.created_date}${s.recall_count > 0 ? ` · Recalled ${s.recall_count}×` : ""}</span>
                   <div class="spark-card__btns">
                     ${renderSparkLinkBtn(s)}
+                    <button type="button" class="btn-quiet" data-spark-to-protocol="${s.id}" title="Turn this insight into a 7–30 day daily Protocol">Try as Protocol ↗</button>
                     <button type="button" class="btn-quiet" data-spark-to-note="${s.id}" title="Expand into a full note in LimePane Notes">Send to Notes ↗</button>
                     <button type="button" class="btn-quiet" data-edit-spark="${s.id}">Edit</button>
                     <button type="button" class="btn-quiet" data-archive-spark="${s.id}" data-archive-next="${s.is_archived ? "0" : "1"}">${s.is_archived ? "Restore" : "Archive"}</button>
@@ -1147,40 +1307,224 @@ function renderTodos() {
 }
 
 function renderHabits() {
+  const protocols = data.protocols || [];
+  const activeProtos = protocols.filter((p) => p.status === "active" || p.status === "paused");
+  const pastProtos = protocols.filter((p) => p.status === "completed" || p.status === "archived");
+  const visibleProtos = protoShowArchived ? pastProtos : activeProtos;
+
+  const editingProto = editingProtoId ? protocols.find((p) => p.id === editingProtoId) || null : null;
+  const draft = protoDraft || (editingProto ? {
+    title: editingProto.title,
+    source: editingProto.source || "",
+    source_url: parseSparkLink(editingProto.source_url)?.cleanUrl || editingProto.source_url || "",
+    source_ts: parseSparkLink(editingProto.source_url)?.tsLabel || "",
+    duration_days: editingProto.duration_days || 14,
+    accent: editingProto.accent || "emerald",
+    stepsText: (editingProto.steps || []).map((st) => st.label).join("\n"),
+    spark_id: editingProto.spark_id || null,
+  } : {
+    title: "",
+    source: "",
+    source_url: "",
+    source_ts: "",
+    duration_days: 14,
+    accent: "emerald",
+    stepsText: "",
+    spark_id: null,
+  });
+
+  const yesLogs = data.yes_logs || [];
+  const weekStart = getWeekStartIso(data.today);
+  const weekCount = yesLogs.filter((y) => y.entry_date >= weekStart).length;
+  const segments = Array.from({ length: yesWeeklyTarget }, (_, i) =>
+    `<span class="yes-seg ${i < weekCount ? "is-filled" : ""}"></span>`
+  ).join("");
+
   return `
-    <div class="grid-2">
-      <section class="card card--sky">
-        <h2>Daily habits</h2>
-        <form class="add-row" id="habitForm">
-          <input class="grow" name="title" placeholder="New daily habit…" required />
-          <button class="btn" type="submit">Add habit</button>
+    <div class="tin-main sched-font">
+      <section class="proto-section">
+        <div class="proto-section__bar">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <h2 style="margin:0;font-size:20px;letter-spacing:-0.02em;">Protocols &amp; Experiments</h2>
+            <div class="sched-subfilter" role="tablist">
+              <button type="button" class="${!protoShowArchived ? "is-active" : ""}" data-proto-tab="active">Active (${activeProtos.length})</button>
+              <button type="button" class="${protoShowArchived ? "is-active" : ""}" data-proto-tab="past">Completed${pastProtos.length ? ` (${pastProtos.length})` : ""}</button>
+            </div>
+          </div>
+          <button type="button" class="btn" id="toggleProtoFormBtn">${protoFormOpen ? "Close builder" : "+ New Protocol"}</button>
+        </div>
+
+        ${protoFormOpen ? `
+          <section class="card card--emerald" id="protoBuilderCard">
+            <h2>
+              <span>${editingProto ? "Edit protocol" : "Start a finite protocol"}</span>
+              <small>Test a podcast or book routine for 7–30 days</small>
+            </h2>
+            <form id="protoForm" style="display:flex;flex-direction:column;gap:10px;">
+              <div class="add-row" style="margin-bottom:0;">
+                <input class="grow" name="title" placeholder="Protocol name — e.g. Huberman Morning Routine" value="${esc(draft.title)}" required />
+                <select name="duration_days" aria-label="Duration">
+                  ${[7, 14, 21, 30, 60].map((d) =>
+                    `<option value="${d}" ${Number(draft.duration_days) === d ? "selected" : ""}>${d} days</option>`
+                  ).join("")}
+                </select>
+                <select name="accent" aria-label="Color accent">
+                  ${PROTO_ACCENTS.map(([val, lbl]) =>
+                    `<option value="${val}" ${draft.accent === val ? "selected" : ""}>${lbl}</option>`
+                  ).join("")}
+                </select>
+              </div>
+              <div class="add-row" style="margin-bottom:0;">
+                <input class="grow" name="source" placeholder="Source — e.g. Huberman Lab, Raj Shamani, Atomic Habits (optional)" value="${esc(draft.source)}" />
+                <input class="grow" name="source_url" id="protoSourceUrl" type="text" inputmode="url" placeholder="YouTube or source URL (optional)" value="${esc(draft.source_url)}" />
+                <input class="spark-ts-input" name="source_ts" id="protoSourceTs" placeholder="Time (e.g. 14:32)" value="${esc(draft.source_ts)}" />
+              </div>
+              <textarea name="steps_text" rows="4" placeholder="Daily steps (one per line, up to 8):&#10;10 min outdoor sunlight right after waking&#10;Delay caffeine 90 minutes&#10;No screens 45 min before sleep" required>${esc(draft.stepsText)}</textarea>
+              <div style="display:flex;justify-content:flex-end;gap:8px;">
+                <button type="button" class="btn-quiet" id="cancelProtoForm">Cancel</button>
+                <button class="btn" type="submit">${editingProto ? "Save protocol" : "Start protocol"}</button>
+              </div>
+            </form>
+          </section>
+        ` : ""}
+
+        ${visibleProtos.length > 0 ? `
+          <div class="proto-grid">
+            ${visibleProtos.map((p) => {
+              const prog = protocolProgress(p, data.today);
+              const steps = Array.isArray(p.steps) ? p.steps : [];
+              const doneSet = new Set(p.done_today_steps || []);
+              const isPaused = p.status === "paused";
+              const isPast = p.status === "completed" || p.status === "archived";
+              return `
+                <article class="proto-card proto-card--${esc(p.accent || "emerald")} ${isPaused ? "is-paused" : ""}">
+                  <div class="proto-card__head">
+                    <div style="min-width:0;">
+                      <div class="proto-card__eyebrow">
+                        ${isPaused ? "Paused · " : isPast ? "Completed · " : ""}Day ${prog.day} / ${prog.dur} · ${p.active_days || 0} active ${p.active_days === 1 ? "day" : "days"}
+                      </div>
+                      <h3 class="proto-card__title">${esc(p.title)}</h3>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      ${p.source ? `<span class="pill pill--source">${esc(p.source)}</span>` : ""}
+                      ${renderSparkLinkBtn(p)}
+                    </div>
+                  </div>
+                  <div class="proto-progress"><i style="width:${prog.pct}%"></i></div>
+                  <div class="proto-steps">
+                    ${steps.map((st) => {
+                      const checked = doneSet.has(st.id);
+                      return `
+                        <label class="proto-step ${checked ? "is-done" : ""}">
+                          <input type="checkbox" data-toggle-proto-step="${p.id}|${esc(st.id)}" ${checked ? "checked" : ""} ${isPast ? "disabled" : ""} />
+                          <span>${esc(st.label)}</span>
+                        </label>
+                      `;
+                    }).join("")}
+                  </div>
+                  <div class="proto-card__foot">
+                    <span class="spark-card__date">Started ${fmtShortDate(p.start_date)}</span>
+                    <div class="spark-card__btns">
+                      ${!isPast ? `
+                        <button type="button" class="btn-quiet" data-proto-status="${p.id}" data-next-status="${isPaused ? "active" : "paused"}">${isPaused ? "Resume" : "Pause"}</button>
+                        <button type="button" class="btn-quiet" data-proto-graduate="${p.id}" title="Complete this protocol and promote it to your permanent Daily Habits">Graduate ✓</button>
+                      ` : `
+                        <button type="button" class="btn-quiet" data-proto-status="${p.id}" data-next-status="active">Restart</button>
+                      `}
+                      <button type="button" class="btn-quiet" data-edit-proto="${p.id}">Edit</button>
+                      <button type="button" class="btn-del" data-del-proto="${p.id}">Remove</button>
+                    </div>
+                  </div>
+                </article>
+              `;
+            }).join("")}
+          </div>
+        ` : `
+          <section class="card">
+            <div class="empty">${protoShowArchived
+              ? "No completed protocols yet."
+              : "No active protocols yet — click “+ New Protocol” above or promote any saved Spark into a 7–30 day experiment."}</div>
+          </section>
+        `}
+      </section>
+
+      <section class="yes-card">
+        <div class="yes-card__head">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <h2 style="margin:0;">Say YES Log</h2>
+            <span class="pill pill--yes-quota">${weekCount} / ${yesWeeklyTarget} this week</span>
+          </div>
+          <div class="yes-target-ctrl" title="Weekly Say YES target">
+            <span class="spark-card__date">Weekly goal:</span>
+            <button type="button" class="btn-quiet" data-yes-target="-1" aria-label="Decrease weekly goal">−</button>
+            <strong style="font-size:13.5px;min-width:18px;text-align:center;">${yesWeeklyTarget}</strong>
+            <button type="button" class="btn-quiet" data-yes-target="1" aria-label="Increase weekly goal">+</button>
+          </div>
+        </div>
+        <div class="yes-meter">${segments}</div>
+        <form id="habitsYesForm" class="yes-quick-form" style="margin-top:4px;">
+          <div class="add-row" style="margin-bottom:0;">
+            <input class="grow" name="what" placeholder="What did you say YES to instead of dodging?" required />
+            <input class="grow" name="feeling" placeholder="How did it feel after? (optional)" />
+            <button class="btn" type="submit">+ Log YES</button>
+          </div>
+          <div class="yes-cat-row" role="radiogroup" aria-label="Category">
+            ${YES_CATEGORIES.map((c) => `
+              <button type="button" class="yes-cat-chip ${yesSelectedCategory === c ? "is-active" : ""}" data-yes-cat="${c}">${c}</button>
+            `).join("")}
+          </div>
         </form>
-        <div class="item-list">
-          ${data.habits.map((h) => `
-            <div class="item ${h.done_today ? "is-done" : ""}">
-              <input type="checkbox" data-toggle-habit="${h.id}" ${h.done_today ? "checked" : ""} />
-              <span class="title">${esc(h.title)}</span>
-              <span class="pill">${h.total_logs} days</span>
-              <button type="button" class="btn-del" data-del-habit="${h.id}">Remove</button>
-            </div>`).join("") || `<div class="empty">No habits yet.</div>`}
+        <div class="yes-timeline">
+          ${yesLogs.map((y) => `
+            <div class="yes-row">
+              <div class="yes-row__main">
+                <div class="yes-row__what">${esc(y.what)}</div>
+                ${y.feeling ? `<div class="yes-row__feeling">“${esc(y.feeling)}”</div>` : ""}
+              </div>
+              <div class="yes-row__meta">
+                <span class="${yesCatClass(y.category)}">${esc(y.category)}</span>
+                <span class="spark-card__date">${fmtShortDate(y.entry_date)}</span>
+                <button type="button" class="btn-del" data-del-yes="${y.id}">Remove</button>
+              </div>
+            </div>
+          `).join("") || `<div class="empty" style="padding:16px 4px;">No YES moments logged yet — start building proof that saying YES pays off.</div>`}
         </div>
       </section>
-      <section class="card card--violet">
-        <h2>Goals</h2>
-        <form class="add-row" id="goalForm">
-          <input class="grow" name="title" placeholder="New goal…" required />
-          <button class="btn" type="submit">Add goal</button>
-        </form>
-        <div class="item-list">
-          ${data.goals.map((g) => `
-            <div class="item">
-              <span class="title">${esc(g.title)}</span>
-              <input type="range" min="0" max="100" value="${g.progress_pct}" data-goal-pct="${g.id}" style="width:110px;accent-color:var(--lp-accent-text);" />
-              <span class="pill">${g.progress_pct}%</span>
-              <button type="button" class="btn-del" data-del-goal="${g.id}">Remove</button>
-            </div>`).join("") || `<div class="empty">No goals yet.</div>`}
-        </div>
-      </section>
+
+      <div class="grid-2">
+        <section class="card card--sky">
+          <h2>Daily habits</h2>
+          <form class="add-row" id="habitForm">
+            <input class="grow" name="title" placeholder="New daily habit…" required />
+            <button class="btn" type="submit">Add habit</button>
+          </form>
+          <div class="item-list">
+            ${data.habits.map((h) => `
+              <div class="item ${h.done_today ? "is-done" : ""}">
+                <input type="checkbox" data-toggle-habit="${h.id}" ${h.done_today ? "checked" : ""} />
+                <span class="title">${esc(h.title)}</span>
+                <span class="pill">${h.total_logs} days</span>
+                <button type="button" class="btn-del" data-del-habit="${h.id}">Remove</button>
+              </div>`).join("") || `<div class="empty">No habits yet.</div>`}
+          </div>
+        </section>
+        <section class="card card--violet">
+          <h2>Goals</h2>
+          <form class="add-row" id="goalForm">
+            <input class="grow" name="title" placeholder="New goal…" required />
+            <button class="btn" type="submit">Add goal</button>
+          </form>
+          <div class="item-list">
+            ${data.goals.map((g) => `
+              <div class="item">
+                <span class="title">${esc(g.title)}</span>
+                <input type="range" min="0" max="100" value="${g.progress_pct}" data-goal-pct="${g.id}" style="width:110px;accent-color:var(--lp-accent-text);" />
+                <span class="pill">${g.progress_pct}%</span>
+                <button type="button" class="btn-del" data-del-goal="${g.id}">Remove</button>
+              </div>`).join("") || `<div class="empty">No goals yet.</div>`}
+          </div>
+        </section>
+      </div>
     </div>
   `;
 }
@@ -1687,6 +2031,191 @@ function bind() {
       });
       sparkToast = "Saved to LimePane Notes under folder “Sparks”.";
       render();
+    }));
+
+  // Spark -> Protocol bridge
+  mainView.querySelectorAll("[data-spark-to-protocol]").forEach((el) =>
+    el.addEventListener("click", () => {
+      const sp = (data.sparks || []).find((x) => x.id === Number(el.dataset.sparkToProtocol));
+      if (!sp) return;
+      const link = parseSparkLink(sp.source_url);
+      const shortTitle = (sp.takeaway || sp.insight).split(/\s+/).slice(0, 7).join(" ");
+      editingProtoId = null;
+      protoShowArchived = false;
+      protoFormOpen = true;
+      protoDraft = {
+        title: shortTitle,
+        source: sp.source || "",
+        source_url: link ? link.cleanUrl : (sp.source_url || ""),
+        source_ts: link?.tsLabel || "",
+        duration_days: 14,
+        accent: "emerald",
+        stepsText: sp.takeaway || sp.insight,
+        spark_id: sp.id,
+      };
+      tab = "habits";
+      render();
+    }));
+
+  // Say YES interactions (Today & Habits)
+  document.getElementById("toggleTodayYesBtn")?.addEventListener("click", () => {
+    yesQuickOpen = !yesQuickOpen;
+    render();
+    if (yesQuickOpen) mainView.querySelector("#todayYesForm input[name='what']")?.focus();
+  });
+
+  mainView.querySelectorAll("[data-yes-cat]").forEach((el) =>
+    el.addEventListener("click", () => {
+      yesSelectedCategory = el.dataset.yesCat;
+      mainView.querySelectorAll("[data-yes-cat]").forEach((b) =>
+        b.classList.toggle("is-active", b.dataset.yesCat === yesSelectedCategory));
+    }));
+
+  mainView.querySelectorAll("[data-yes-target]").forEach((el) =>
+    el.addEventListener("click", () => {
+      yesWeeklyTarget = Math.max(1, Math.min(14, yesWeeklyTarget + Number(el.dataset.yesTarget)));
+      try { localStorage.setItem("tin_yes_target", String(yesWeeklyTarget)); } catch { /* ignore */ }
+      render();
+    }));
+
+  const bindYesSubmit = (formId, closeAfter) => {
+    document.getElementById(formId)?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const fd = Object.fromEntries(new FormData(e.target));
+      await api("/api/tin/yes-logs", "POST", {
+        what: fd.what,
+        feeling: fd.feeling || "",
+        category: yesSelectedCategory,
+        entry_date: localTodayIso(),
+      });
+      if (closeAfter) yesQuickOpen = false;
+      await load();
+    });
+  };
+  bindYesSubmit("todayYesForm", true);
+  bindYesSubmit("habitsYesForm", false);
+
+  mainView.querySelectorAll("[data-del-yes]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      await api(`/api/tin/yes-logs/${el.dataset.delYes}`, "DELETE");
+      await load();
+    }));
+
+  // Protocol interactions (Today & Habits)
+  mainView.querySelectorAll("[data-new-proto-jump]").forEach((el) =>
+    el.addEventListener("click", () => {
+      editingProtoId = null;
+      protoDraft = null;
+      protoShowArchived = false;
+      protoFormOpen = true;
+      tab = "habits";
+      render();
+    }));
+
+  document.getElementById("toggleProtoFormBtn")?.addEventListener("click", () => {
+    protoFormOpen = !protoFormOpen;
+    if (!protoFormOpen) {
+      editingProtoId = null;
+      protoDraft = null;
+    }
+    render();
+  });
+
+  document.getElementById("cancelProtoForm")?.addEventListener("click", () => {
+    protoFormOpen = false;
+    editingProtoId = null;
+    protoDraft = null;
+    render();
+  });
+
+  mainView.querySelectorAll("[data-proto-tab]").forEach((el) =>
+    el.addEventListener("click", () => {
+      protoShowArchived = el.dataset.protoTab === "past";
+      render();
+    }));
+
+  document.getElementById("protoSourceUrl")?.addEventListener("change", (e) => {
+    const tsInput = document.getElementById("protoSourceTs");
+    if (!tsInput || tsInput.value.trim()) return;
+    const parsed = parseSparkLink(e.target.value);
+    if (parsed?.isYouTube && parsed.tsLabel) {
+      tsInput.value = parsed.tsLabel;
+      e.target.value = parsed.cleanUrl;
+    }
+  });
+
+  document.getElementById("protoForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const fd = Object.fromEntries(new FormData(e.target));
+    const steps = String(fd.steps_text || "")
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, 8);
+    if (steps.length === 0) return;
+    const payload = {
+      title: fd.title,
+      source: fd.source || "",
+      source_url: buildSparkSourceUrl(fd.source_url, fd.source_ts),
+      duration_days: Number(fd.duration_days || 14),
+      accent: fd.accent || "emerald",
+      steps,
+      start_date: localTodayIso(),
+      spark_id: protoDraft?.spark_id || null,
+    };
+    if (editingProtoId) {
+      await api(`/api/tin/protocols/${editingProtoId}`, "PATCH", payload);
+    } else {
+      await api("/api/tin/protocols", "POST", payload);
+    }
+    protoFormOpen = false;
+    editingProtoId = null;
+    protoDraft = null;
+    await load();
+  });
+
+  mainView.querySelectorAll("[data-toggle-proto-step]").forEach((el) =>
+    el.addEventListener("change", async () => {
+      const [protoId, stepId] = el.dataset.toggleProtoStep.split("|");
+      await api(`/api/tin/protocols/${protoId}/toggle`, "POST", {
+        step_id: stepId,
+        done: el.checked,
+        log_date: localTodayIso(),
+      });
+      await load();
+    }));
+
+  mainView.querySelectorAll("[data-proto-status]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      await api(`/api/tin/protocols/${el.dataset.protoStatus}`, "PATCH", { status: el.dataset.nextStatus });
+      await load();
+    }));
+
+  mainView.querySelectorAll("[data-proto-graduate]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      const id = Number(el.dataset.protoGraduate);
+      const p = (data.protocols || []).find((x) => x.id === id);
+      if (!p) return;
+      await api("/api/tin/habits", "POST", { title: p.title, category: "Personal" });
+      await api(`/api/tin/protocols/${id}`, "PATCH", { status: "completed" });
+      await load();
+    }));
+
+  mainView.querySelectorAll("[data-edit-proto]").forEach((el) =>
+    el.addEventListener("click", () => {
+      editingProtoId = Number(el.dataset.editProto);
+      protoDraft = null;
+      protoFormOpen = true;
+      render();
+      document.getElementById("protoBuilderCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }));
+
+  mainView.querySelectorAll("[data-del-proto]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      const id = Number(el.dataset.delProto);
+      if (editingProtoId === id) { editingProtoId = null; protoFormOpen = false; }
+      await api(`/api/tin/protocols/${id}`, "DELETE");
+      await load();
     }));
 
   // Todos, Habits, Goals, Finance, Journal

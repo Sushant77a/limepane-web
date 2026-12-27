@@ -38,4 +38,12 @@ public interface ITinWorkspaceService
     Task<TinResult> CreateSparkAsync(int userId, JsonElement body, CancellationToken ct = default);
     Task<TinResult> UpdateSparkAsync(int userId, int id, JsonElement body, CancellationToken ct = default);
     Task<TinResult> DeleteSparkAsync(int userId, int id, CancellationToken ct = default);
+
+    Task<TinResult> CreateYesLogAsync(int userId, JsonElement body, CancellationToken ct = default);
+    Task<TinResult> DeleteYesLogAsync(int userId, int id, CancellationToken ct = default);
+
+    Task<TinResult> CreateProtocolAsync(int userId, JsonElement body, CancellationToken ct = default);
+    Task<TinResult> UpdateProtocolAsync(int userId, int id, JsonElement body, CancellationToken ct = default);
+    Task<TinResult> ToggleProtocolStepAsync(int userId, int id, JsonElement body, CancellationToken ct = default);
+    Task<TinResult> DeleteProtocolAsync(int userId, int id, CancellationToken ct = default);
 }
