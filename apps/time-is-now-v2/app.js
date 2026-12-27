@@ -92,6 +92,110 @@ let protoFormOpen = false;
 let editingProtoId = null;
 let protoDraft = null; // { title, source, source_url, source_ts, duration_days, accent, stepsText, spark_id }
 let protoShowArchived = false;
+let habitAddOpen = false;
+let goalAddOpen = false;
+let customizeOpen = false;
+
+const TIN_MODULES = [
+  { id: "schedule", label: "Schedule", desc: "Daily time blocks & templates" },
+  { id: "sparks", label: "Sparks", desc: "Podcast insights & daily recall" },
+  { id: "todos", label: "Todos", desc: "Tasks & quick checklist" },
+  { id: "habits", label: "Habits & Goals", desc: "Protocols, daily habits & goals" },
+  { id: "finance", label: "Finance", desc: "Income, expenses & balance" },
+  { id: "journal", label: "Journal", desc: "Mood cards & distraction-free writer" },
+];
+
+const DEFAULT_MODULES = Object.fromEntries(TIN_MODULES.map((m) => [m.id, true]));
+let enabledModules = { ...DEFAULT_MODULES };
+try {
+  const savedMods = JSON.parse(localStorage.getItem("tin_enabled_modules") || "null");
+  if (savedMods && typeof savedMods === "object") {
+    for (const m of TIN_MODULES) {
+      if (typeof savedMods[m.id] === "boolean") enabledModules[m.id] = savedMods[m.id];
+    }
+  }
+} catch { /* ignore */ }
+
+function isModOn(id) {
+  return enabledModules[id] !== false;
+}
+
+function saveModules() {
+  try { localStorage.setItem("tin_enabled_modules", JSON.stringify(enabledModules)); } catch { /* ignore */ }
+}
+
+function syncNavVisibility() {
+  document.querySelectorAll(".tin-nav button").forEach((b) => {
+    const t = b.dataset.tab;
+    if (t === "today") return;
+    b.hidden = !isModOn(t);
+  });
+  if (tab !== "today" && !isModOn(tab)) {
+    tab = "today";
+  }
+}
+
+function renderCustomizePopover() {
+  const pop = document.getElementById("tinCustomizePopover");
+  const btn = document.getElementById("tinCustomizeBtn");
+  if (!pop || !btn) return;
+  pop.hidden = !customizeOpen;
+  btn.setAttribute("aria-expanded", String(customizeOpen));
+  if (!customizeOpen) return;
+  const anyOff = TIN_MODULES.some((m) => !isModOn(m.id));
+  pop.innerHTML = `
+    <div class="tin-mod-head">
+      <span>Visible sections</span>
+      ${anyOff ? `<button type="button" class="link-btn" id="tinResetModsBtn" style="font-size:12px;">Show all</button>` : ""}
+    </div>
+    <div class="tin-mod-list">
+      ${TIN_MODULES.map((m) => `
+        <label class="tin-mod-row">
+          <div class="tin-mod-row__info">
+            <span class="tin-mod-row__label">${m.label}</span>
+            <span class="tin-mod-row__desc">${m.desc}</span>
+          </div>
+          <input type="checkbox" class="tin-switch" data-toggle-mod="${m.id}" ${isModOn(m.id) ? "checked" : ""} />
+        </label>
+      `).join("")}
+    </div>
+  `;
+  pop.querySelectorAll("[data-toggle-mod]").forEach((el) =>
+    el.addEventListener("change", () => {
+      enabledModules[el.dataset.toggleMod] = el.checked;
+      saveModules();
+      syncNavVisibility();
+      renderCustomizePopover();
+      render();
+    }));
+  pop.querySelector("#tinResetModsBtn")?.addEventListener("click", () => {
+    enabledModules = { ...DEFAULT_MODULES };
+    saveModules();
+    syncNavVisibility();
+    renderCustomizePopover();
+    render();
+  });
+}
+
+document.getElementById("tinCustomizeBtn")?.addEventListener("click", (e) => {
+  e.stopPropagation();
+  customizeOpen = !customizeOpen;
+  renderCustomizePopover();
+});
+document.addEventListener("click", (e) => {
+  if (!customizeOpen) return;
+  const wrap = document.querySelector(".tin-mod-wrap");
+  if (wrap && !wrap.contains(e.target)) {
+    customizeOpen = false;
+    renderCustomizePopover();
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && customizeOpen) {
+    customizeOpen = false;
+    renderCustomizePopover();
+  }
+});
 let journalSearch = "";
 let journalFilter = "all"; // "all" | "fav"
 let journalEditor = null; // null | { id: number|null, title, content, entry_date, mood, energy, card_color }
@@ -594,30 +698,41 @@ function renderToday() {
   const doneSched = todaySched.filter((s) => s.status === "done").length;
   const { active, next } = computeLiveState(todaySched);
 
-  return `
-    <div class="kpi-row">
+  const kpis = [];
+  if (isModOn("schedule")) {
+    kpis.push(`
       <div class="card" data-jump-tab="schedule">
         <span class="kpi__arrow" aria-hidden="true">↗</span>
         <div class="kpi__label">Schedule today</div>
         <div class="kpi__val">${doneSched} / ${activeSched.length}</div>
-      </div>
+      </div>`);
+  }
+  if (isModOn("todos")) {
+    kpis.push(`
       <div class="card" data-jump-tab="todos">
         <span class="kpi__arrow" aria-hidden="true">↗</span>
         <div class="kpi__label">Open todos</div>
         <div class="kpi__val">${openTodos.length}</div>
-      </div>
+      </div>`);
+  }
+  if (isModOn("habits")) {
+    kpis.push(`
       <div class="card" data-jump-tab="habits">
         <span class="kpi__arrow" aria-hidden="true">↗</span>
         <div class="kpi__label">Habits today</div>
         <div class="kpi__val">${doneHabits} / ${data.habits.length}</div>
-      </div>
+      </div>`);
+  }
+  if (isModOn("finance")) {
+    kpis.push(`
       <div class="card" data-jump-tab="finance">
         <span class="kpi__arrow" aria-hidden="true">↗</span>
         <div class="kpi__label">Net balance</div>
         <div class="kpi__val">${money(income - expense)}</div>
-      </div>
-    </div>
+      </div>`);
+  }
 
+  const schedHtml = isModOn("schedule") ? `
     <section class="card card--sky sched-font">
       <h2>
         <span>Today’s schedule</span>
@@ -664,47 +779,92 @@ function renderToday() {
         }).join("") || `<div class="empty">No time blocks scheduled today — build your routine in <button type="button" class="link-btn" data-jump-tab="schedule" style="padding:2px 6px;">Schedule ↗</button></div>`}
       </div>
     </section>
+  ` : "";
 
-    ${renderTodayProtocolCard()}
-
-    ${renderTodaySparkCard()}
-
-    <div class="grid-2">
-      <section class="card">
-        <h2>Open todos <small>${openTodos.length} remaining</small></h2>
-        <div class="item-list">
-          ${openTodos.slice(0, 6).map((t) => `
-            <div class="item">
-              <input type="checkbox" data-toggle-todo="${t.id}" ${t.is_done ? "checked" : ""} />
-              <span class="title">${esc(t.title)}</span>
-              <span class="pill">${esc(t.category)}</span>
-            </div>`).join("") || `<div class="empty">Nothing open right now — add a task in Todos.</div>`}
-        </div>
-      </section>
-      <section class="card">
-        <h2>Daily habits <small>${doneHabits} of ${data.habits.length} done</small></h2>
-        <div class="item-list">
-          ${data.habits.map((h) => `
-            <div class="item ${h.done_today ? "is-done" : ""}">
-              <input type="checkbox" data-toggle-habit="${h.id}" ${h.done_today ? "checked" : ""} />
-              <span class="title">${esc(h.title)}</span>
-              <span class="pill">${h.total_logs} days</span>
-            </div>`).join("") || `<div class="empty">No daily habits yet — start one in Habits &amp; Goals.</div>`}
-        </div>
-      </section>
-    </div>
-
+  const todosHtml = isModOn("todos") ? `
     <section class="card">
-      <h2>Goals in progress <small>${data.goals.length} active</small></h2>
+      <h2>Open todos <small>${openTodos.length} remaining</small></h2>
+      <div class="item-list">
+        ${openTodos.slice(0, 6).map((t) => `
+          <div class="item">
+            <input type="checkbox" data-toggle-todo="${t.id}" ${t.is_done ? "checked" : ""} />
+            <span class="title">${esc(t.title)}</span>
+            <span class="pill">${esc(t.category)}</span>
+          </div>`).join("") || `<div class="empty">Nothing open right now — add a task in Todos.</div>`}
+      </div>
+    </section>
+  ` : "";
+
+  const habitsTodayHtml = isModOn("habits") ? `
+    <section class="tin-clean-sec">
+      <div class="tin-clean-sec__head">
+        <div>
+          <h2>Daily habits</h2>
+          <small>${doneHabits} of ${data.habits.length} done</small>
+        </div>
+        <button type="button" class="tin-icon-add ${habitAddOpen ? "is-open" : ""}" data-toggle-habit-add title="${habitAddOpen ? "Close" : "Add daily habit"}" aria-label="Add daily habit">${habitAddOpen ? "×" : "+"}</button>
+      </div>
+      ${habitAddOpen ? `
+        <form class="add-row tin-inline-add" id="habitForm">
+          <input class="grow" name="title" placeholder="New daily habit…" required />
+          <button class="btn" type="submit">Add</button>
+        </form>
+      ` : ""}
+      <div class="item-list">
+        ${data.habits.map((h) => `
+          <div class="item ${h.done_today ? "is-done" : ""}">
+            <input type="checkbox" data-toggle-habit="${h.id}" ${h.done_today ? "checked" : ""} />
+            <span class="title">${esc(h.title)}</span>
+            <span class="pill">${h.total_logs} days</span>
+          </div>`).join("") || `<div class="empty">No daily habits yet — tap + to add one.</div>`}
+      </div>
+    </section>
+  ` : "";
+
+  const goalsTodayHtml = isModOn("habits") ? `
+    <section class="tin-clean-sec">
+      <div class="tin-clean-sec__head">
+        <div>
+          <h2>Goals in progress</h2>
+          <small>${data.goals.length} active</small>
+        </div>
+        <button type="button" class="tin-icon-add ${goalAddOpen ? "is-open" : ""}" data-toggle-goal-add title="${goalAddOpen ? "Close" : "Add goal"}" aria-label="Add goal">${goalAddOpen ? "×" : "+"}</button>
+      </div>
+      ${goalAddOpen ? `
+        <form class="add-row tin-inline-add" id="goalForm">
+          <input class="grow" name="title" placeholder="New goal…" required />
+          <button class="btn" type="submit">Add</button>
+        </form>
+      ` : ""}
       <div class="item-list">
         ${data.goals.map((g) => `
           <div class="item">
             <span class="title">${esc(g.title)}</span>
             <div class="bar"><i style="width:${g.progress_pct}%"></i></div>
             <span class="pill">${g.progress_pct}%</span>
-          </div>`).join("") || `<div class="empty">No active goals yet.</div>`}
+          </div>`).join("") || `<div class="empty">No active goals yet — tap + to add one.</div>`}
       </div>
     </section>
+  ` : "";
+
+  const pairHtml = (todosHtml && habitsTodayHtml)
+    ? `<div class="grid-2">${todosHtml}${habitsTodayHtml}</div>`
+    : `${todosHtml}${habitsTodayHtml}`;
+
+  const anyVisible = kpis.length > 0 || schedHtml || isModOn("habits") || isModOn("sparks") || todosHtml;
+
+  return `
+    ${kpis.length > 0 ? `<div class="kpi-row">${kpis.join("")}</div>` : ""}
+    ${schedHtml}
+    ${isModOn("habits") ? renderTodayProtocolCard() : ""}
+    ${isModOn("sparks") ? renderTodaySparkCard() : ""}
+    ${pairHtml}
+    ${goalsTodayHtml}
+    ${!anyVisible ? `
+      <section class="card" style="text-align:center;padding:42px 24px;">
+        <div class="empty">All sections are hidden — click <strong>⚙ Sections</strong> in the top bar to turn on the ones you use.</div>
+      </section>
+    ` : ""}
   `;
 }
 
@@ -1394,12 +1554,20 @@ function renderHabits() {
       </section>
 
       <div class="grid-2">
-        <section class="card card--sky">
-          <h2>Daily habits</h2>
-          <form class="add-row" id="habitForm">
-            <input class="grow" name="title" placeholder="New daily habit…" required />
-            <button class="btn" type="submit">Add habit</button>
-          </form>
+        <section class="tin-clean-sec">
+          <div class="tin-clean-sec__head">
+            <div>
+              <h2>Daily habits</h2>
+              <small>${data.habits.length} ${data.habits.length === 1 ? "habit" : "habits"}</small>
+            </div>
+            <button type="button" class="tin-icon-add ${habitAddOpen ? "is-open" : ""}" data-toggle-habit-add title="${habitAddOpen ? "Close" : "Add daily habit"}" aria-label="Add daily habit">${habitAddOpen ? "×" : "+"}</button>
+          </div>
+          ${habitAddOpen ? `
+            <form class="add-row tin-inline-add" id="habitForm">
+              <input class="grow" name="title" placeholder="New daily habit…" required />
+              <button class="btn" type="submit">Add</button>
+            </form>
+          ` : ""}
           <div class="item-list">
             ${data.habits.map((h) => `
               <div class="item ${h.done_today ? "is-done" : ""}">
@@ -1407,15 +1575,23 @@ function renderHabits() {
                 <span class="title">${esc(h.title)}</span>
                 <span class="pill">${h.total_logs} days</span>
                 <button type="button" class="btn-del" data-del-habit="${h.id}">Remove</button>
-              </div>`).join("") || `<div class="empty">No habits yet.</div>`}
+              </div>`).join("") || `<div class="empty">No habits yet — tap + to add one.</div>`}
           </div>
         </section>
-        <section class="card card--violet">
-          <h2>Goals</h2>
-          <form class="add-row" id="goalForm">
-            <input class="grow" name="title" placeholder="New goal…" required />
-            <button class="btn" type="submit">Add goal</button>
-          </form>
+        <section class="tin-clean-sec">
+          <div class="tin-clean-sec__head">
+            <div>
+              <h2>Goals</h2>
+              <small>${data.goals.length} ${data.goals.length === 1 ? "goal" : "goals"}</small>
+            </div>
+            <button type="button" class="tin-icon-add ${goalAddOpen ? "is-open" : ""}" data-toggle-goal-add title="${goalAddOpen ? "Close" : "Add goal"}" aria-label="Add goal">${goalAddOpen ? "×" : "+"}</button>
+          </div>
+          ${goalAddOpen ? `
+            <form class="add-row tin-inline-add" id="goalForm">
+              <input class="grow" name="title" placeholder="New goal…" required />
+              <button class="btn" type="submit">Add</button>
+            </form>
+          ` : ""}
           <div class="item-list">
             ${data.goals.map((g) => `
               <div class="item">
@@ -1423,7 +1599,7 @@ function renderHabits() {
                 <input type="range" min="0" max="100" value="${g.progress_pct}" data-goal-pct="${g.id}" style="width:110px;accent-color:var(--lp-accent-text);" />
                 <span class="pill">${g.progress_pct}%</span>
                 <button type="button" class="btn-del" data-del-goal="${g.id}">Remove</button>
-              </div>`).join("") || `<div class="empty">No goals yet.</div>`}
+              </div>`).join("") || `<div class="empty">No goals yet — tap + to add one.</div>`}
           </div>
         </section>
       </div>
@@ -1584,6 +1760,7 @@ function renderJournal() {
 
 function render() {
   if (!data) return;
+  syncNavVisibility();
   document.body.dataset.tab = tab;
   if (heroTitle) heroTitle.textContent = TAB_TITLES[tab] || "Today";
   document.querySelectorAll(".tin-nav button").forEach((b) => b.classList.toggle("is-active", b.dataset.tab === tab));
@@ -2121,6 +2298,19 @@ function bind() {
     }));
 
   // Todos, Habits, Goals, Finance, Journal
+  mainView.querySelectorAll("[data-toggle-habit-add]").forEach((el) =>
+    el.addEventListener("click", () => {
+      habitAddOpen = !habitAddOpen;
+      render();
+      if (habitAddOpen) mainView.querySelector("#habitForm input[name='title']")?.focus();
+    }));
+  mainView.querySelectorAll("[data-toggle-goal-add]").forEach((el) =>
+    el.addEventListener("click", () => {
+      goalAddOpen = !goalAddOpen;
+      render();
+      if (goalAddOpen) mainView.querySelector("#goalForm input[name='title']")?.focus();
+    }));
+
   mainView.querySelectorAll("[data-toggle-todo]").forEach((el) =>
     el.addEventListener("change", async () => { await api(`/api/tin/todos/${el.dataset.toggleTodo}`, "PATCH", { is_done: el.checked }); load(); }));
   mainView.querySelectorAll("[data-del-todo]").forEach((el) =>
@@ -2279,10 +2469,12 @@ function bind() {
   });
   document.getElementById("habitForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    habitAddOpen = false;
     await api("/api/tin/habits", "POST", Object.fromEntries(new FormData(e.target))); load();
   });
   document.getElementById("goalForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
+    goalAddOpen = false;
     await api("/api/tin/goals", "POST", Object.fromEntries(new FormData(e.target))); load();
   });
   document.getElementById("finForm")?.addEventListener("submit", async (e) => {

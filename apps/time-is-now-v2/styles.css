@@ -1696,6 +1696,168 @@ body[data-tab="journal"] .lp-hero h1 {
   color: var(--lp-muted);
 }
 
+/* ── Section Customizer Popover (Header) ── */
+.tin-mod-wrap {
+  position: relative;
+}
+.tin-mod-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 280px;
+  padding: 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(32, 35, 31, 0.12);
+  box-shadow: 0 18px 44px rgba(18, 22, 16, 0.16);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  z-index: 60;
+  font-family: "Plus Jakarta Sans", var(--lp-font);
+}
+:root[data-lp-theme="dark"] .tin-mod-popover {
+  background: rgba(22, 26, 22, 0.95);
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5);
+}
+.tin-mod-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 4px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--lp-border);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--lp-ink);
+}
+.tin-mod-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.tin-mod-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 6px;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+.tin-mod-row:hover {
+  background: var(--lp-surface-2);
+}
+.tin-mod-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.tin-mod-row__label {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--lp-ink);
+}
+.tin-mod-row__desc {
+  font-size: 11.5px;
+  color: var(--lp-muted);
+}
+.tin-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: rgba(32, 35, 31, 0.18);
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease;
+}
+:root[data-lp-theme="dark"] .tin-switch {
+  background: rgba(255, 255, 255, 0.18);
+}
+.tin-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transition: transform 0.16s ease;
+}
+.tin-switch:checked {
+  background: #84cc16;
+}
+.tin-switch:checked::after {
+  transform: translateX(16px);
+}
+
+/* ── Clean Cardless Sections with + Icon Button (Daily Habits & Goals) ── */
+.tin-clean-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 6px 2px;
+}
+.tin-clean-sec__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--lp-border);
+}
+.tin-clean-sec__head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--lp-ink);
+}
+.tin-clean-sec__head small {
+  font-size: 12.5px;
+  color: var(--lp-muted);
+  font-weight: 500;
+}
+.tin-icon-add {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 28, 13, 0.14);
+  background: linear-gradient(180deg, #d5ff66 0%, #c4f93a 100%);
+  color: #141c0d;
+  font: 700 20px/1 "Plus Jakarta Sans", var(--lp-font);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(150, 209, 23, 0.25);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+  flex-shrink: 0;
+}
+.tin-icon-add:hover {
+  transform: translateY(-1px) scale(1.04);
+  box-shadow: 0 5px 14px rgba(150, 209, 23, 0.34);
+}
+.tin-icon-add:active {
+  transform: scale(0.95);
+}
+.tin-icon-add.is-open {
+  background: var(--lp-surface-2);
+  color: var(--lp-ink);
+  border-color: var(--lp-border-strong);
+  box-shadow: none;
+}
+.tin-inline-add {
+  margin-bottom: 0;
+}
+
 .pill--mindset { color: var(--lp-coral); background: var(--lp-coral-bg); }
 .pill--engineering { color: var(--lp-sky); background: var(--lp-sky-bg); }
 .pill--people { color: var(--lp-violet); background: var(--lp-violet-bg); }
