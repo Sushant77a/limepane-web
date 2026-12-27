@@ -41,6 +41,14 @@ public sealed class LifeOsController(ILifeOsService lifeOs) : ControllerBase
     public async Task<IActionResult> UpsertReflection(string monthKey, [FromBody] JsonElement body, CancellationToken ct) =>
         JsonRes(await lifeOs.UpsertReflectionAsync(monthKey, body, ct));
 
+    [HttpPost("vision")]
+    public async Task<IActionResult> UpsertVisionTile([FromBody] JsonElement body, CancellationToken ct) =>
+        JsonRes(await lifeOs.UpsertVisionTileAsync(body, ct));
+
+    [HttpDelete("vision/{id}")]
+    public async Task<IActionResult> DeleteVisionTile(string id, CancellationToken ct) =>
+        JsonRes(await lifeOs.DeleteVisionTileAsync(id, ct));
+
     [HttpPost("reset")]
     public async Task<IActionResult> Reset(CancellationToken ct) =>
         JsonRes(await lifeOs.ResetAsync(ct));

@@ -10,6 +10,8 @@ public interface ILifeOsService
     Task<TinResult> DeleteGoalAsync(string id, CancellationToken ct = default);
     Task<TinResult> UpsertSwotAsync(string quarter, JsonElement body, CancellationToken ct = default);
     Task<TinResult> UpsertReflectionAsync(string monthKey, JsonElement body, CancellationToken ct = default);
+    Task<TinResult> UpsertVisionTileAsync(JsonElement body, CancellationToken ct = default);
+    Task<TinResult> DeleteVisionTileAsync(string id, CancellationToken ct = default);
     Task<TinResult> ResetAsync(CancellationToken ct = default);
 }
 

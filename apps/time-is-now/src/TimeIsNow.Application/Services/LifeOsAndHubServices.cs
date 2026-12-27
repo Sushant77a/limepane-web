@@ -119,6 +119,65 @@ public sealed partial class LifeOsService(ILifeOsRepository repo) : ILifeOsServi
         return new TinResult(200, $"{{\"ok\":true,\"state\":{stateJson}}}");
     }
 
+    private static readonly HashSet<string> ValidPillars = new(StringComparer.OrdinalIgnoreCase)
+        { "career", "health", "wealth", "experiences", "craft", "people" };
+
+    private static readonly HashSet<string> ValidVisionQuarters = new(StringComparer.OrdinalIgnoreCase)
+        { "All Year", "Q1", "Q2", "Q3", "Q4" };
+
+    private static readonly HashSet<string> ValidVisionStatuses = new(StringComparer.OrdinalIgnoreCase)
+        { "dreaming", "in_motion", "achieved" };
+
+    public async Task<TinResult> UpsertVisionTileAsync(JsonElement body, CancellationToken ct = default)
+    {
+        var vid = Str(body, "id");
+        if (string.IsNullOrEmpty(vid)) vid = $"vis_{Guid.NewGuid():N}"[..14];
+        else if (!IdRegex().IsMatch(vid)) return Bad("Invalid vision tile id");
+
+        var title = Str(body, "title");
+        if (string.IsNullOrEmpty(title)) return Bad("Vision tile title is required");
+
+        var year = 2027;
+        if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("year", out var yp) && yp.ValueKind == JsonValueKind.Number && yp.TryGetInt32(out var yv))
+            year = Math.Clamp(yv, 2020, 2100);
+
+        var subtitle = Str(body, "subtitle");
+        var pillar = Str(body, "pillar", "career").ToLowerInvariant();
+        if (!ValidPillars.Contains(pillar)) pillar = "career";
+
+        var quarter = Str(body, "quarter", "All Year");
+        if (!ValidVisionQuarters.Contains(quarter)) quarter = "All Year";
+
+        var status = Str(body, "status", "dreaming").ToLowerInvariant();
+        if (!ValidVisionStatuses.Contains(status)) status = "dreaming";
+
+        var imageUrl = Str(body, "imageUrl");
+        if (!string.IsNullOrEmpty(imageUrl) &&
+            !imageUrl.StartsWith("/uploads/", StringComparison.OrdinalIgnoreCase) &&
+            !imageUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+            !imageUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+        {
+            imageUrl = "";
+        }
+
+        var featured = body.ValueKind == JsonValueKind.Object && body.TryGetProperty("featured", out var fp) && fp.ValueKind == JsonValueKind.True;
+        var sortOrder = 0;
+        if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("sortOrder", out var sp) && sp.ValueKind == JsonValueKind.Number && sp.TryGetInt32(out var sv))
+            sortOrder = sv;
+
+        await repo.UpsertVisionTileAsync(vid, year, title, subtitle, pillar, quarter, status, imageUrl, featured, sortOrder, ct);
+        var stateJson = await repo.GetStateJsonAsync(ct);
+        return new TinResult(200, $"{{\"ok\":true,\"id\":{JsonSerializer.Serialize(vid)},\"state\":{stateJson}}}");
+    }
+
+    public async Task<TinResult> DeleteVisionTileAsync(string id, CancellationToken ct = default)
+    {
+        if (!IdRegex().IsMatch(id)) return Bad("Invalid vision tile id");
+        await repo.DeleteVisionTileAsync(id, ct);
+        var stateJson = await repo.GetStateJsonAsync(ct);
+        return new TinResult(200, $"{{\"ok\":true,\"state\":{stateJson}}}");
+    }
+
     public async Task<TinResult> ResetAsync(CancellationToken ct = default)
     {
         await repo.ResetAllAsync(ct);

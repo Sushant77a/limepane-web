@@ -1,11 +1,22 @@
-import { LIFE_AREAS, renderRadarSVG, renderSparklineSVG } from "./radar.js";
+const YEARS = [2027, 2028, 2026];
+const QUARTERS = ["2027-Q1", "2027-Q2", "2027-Q3", "2027-Q4", "2026-Q4"];
+const VISION_QUARTERS = ["All Year", "Q1", "Q2", "Q3", "Q4"];
 
-const QUARTERS = ["2026-Q4", "2027-Q1", "2027-Q2"];
-const VIEW_TITLES = {
-  pulse: "Life Pulse",
-  goals: "Quarterly Goals",
-  review: "Personal Review",
+const PILLARS = [
+  { id: "career", label: "Career", color: "#3b82f6" },
+  { id: "health", label: "Health", color: "#10b981" },
+  { id: "wealth", label: "Wealth", color: "#f59e0b" },
+  { id: "experiences", label: "Experiences", color: "#f97316" },
+  { id: "craft", label: "Craft", color: "#84cc16" },
+  { id: "people", label: "People", color: "#8b5cf6" },
+];
+
+const STATUS_META = {
+  dreaming: { label: "Dreaming", next: "in_motion" },
+  in_motion: { label: "In Motion", next: "achieved" },
+  achieved: { label: "Achieved ✓", next: "dreaming" },
 };
+
 const SWOT_QUADS = [
   { key: "strengths", label: "Strengths", singular: "strength" },
   { key: "weaknesses", label: "Weaknesses", singular: "weakness" },
@@ -21,11 +32,16 @@ const exportBtn = document.getElementById("exportBtn");
 const ssoPill = document.getElementById("ssoPill");
 
 const state = {
-  view: "pulse",
-  quarter: "2026-Q4",
-  areaFilter: "all",
-  data: { checkins: [], goals: [], swot: {}, reflections: {} },
-  draftScores: { health: 76, career: 80, finance: 76, learning: 86, relationships: 76, mindset: 78 },
+  view: "vision",
+  year: 2027,
+  pillarFilter: "all",
+  visionMode: false,
+  formOpen: false,
+  editingId: null,
+  draftImageUrl: "",
+  uploading: false,
+  quarter: "2027-Q1",
+  data: { visionTiles: [], swot: {}, reflections: {} },
 };
 
 function setSaving(msg, saving = false) {
@@ -48,268 +64,321 @@ async function api(method, url, body) {
   return json;
 }
 
-function avgScore10(scores = {}) {
-  const vals = LIFE_AREAS.map((a) => Number(scores[a.id] ?? 0));
-  return vals.reduce((s, v) => s + v, 0) / (LIFE_AREAS.length * 10);
-}
-
-function latestCheckins() {
-  const list = state.data.checkins || [];
-  const cur = list.length ? list[list.length - 1] : null;
-  const prev = list.length > 1 ? list[list.length - 2] : null;
-  return { cur, prev };
-}
-
 function esc(s) {
-  return String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
-function areaInfo(id) {
-  return LIFE_AREAS.find((a) => a.id === id) || LIFE_AREAS[0];
+function pillarInfo(id) {
+  return PILLARS.find((p) => p.id === id) || PILLARS[0];
 }
 
-// ── RENDER: PULSE ─────────────────────────────────────────────────────────────
-function renderPulse() {
-  const { cur, prev } = latestCheckins();
-  const displayScores = cur ? cur.scores : state.draftScores;
-  const prevScores = prev ? prev.scores : null;
-  const score10 = avgScore10(displayScores);
-  const prev10 = prevScores ? avgScore10(prevScores) : null;
-  const diff = prev10 !== null ? score10 - prev10 : 0;
-  const deltaCls = diff > 0.05 ? "delta--up" : diff < -0.05 ? "delta--down" : "";
-  const deltaTxt = cur
-    ? (prev10 !== null ? `${diff >= 0 ? "+" : ""}${diff.toFixed(1)} vs previous` : `Logged ${cur.date}`)
-    : "Draft preview · move sliders to log Week 1";
+function syncHeroTitle() {
+  if (!heroTitle) return;
+  heroTitle.textContent = state.view === "review" ? "Personal Review" : `${state.year} Vision Board`;
+}
 
-  const activeGoals = (state.data.goals || []).filter((g) => !g.completed).slice(0, 3);
-  const today = new Date().toISOString().slice(0, 10);
+function setVisionMode(on) {
+  state.visionMode = on;
+  document.body.classList.toggle("is-vision-mode", on);
+  if (on) {
+    state.formOpen = false;
+    state.editingId = null;
+  }
+  render();
+}
+
+// ── RENDER: VISION BOARD ──────────────────────────────────────────────────────
+function renderVision() {
+  const allTiles = (state.data.visionTiles || []).filter((t) => Number(t.year) === Number(state.year));
+  const filtered = state.pillarFilter === "all"
+    ? allTiles
+    : allTiles.filter((t) => t.pillar === state.pillarFilter);
+
+  const editing = state.editingId ? allTiles.find((t) => t.id === state.editingId) || null : null;
+  const imgPreview = state.draftImageUrl !== "" ? state.draftImageUrl : (editing?.imageUrl || "");
+  const achievedCount = allTiles.filter((t) => t.status === "achieved").length;
+  const motionCount = allTiles.filter((t) => t.status === "in_motion").length;
 
   appMain.innerHTML = `
-    <div class="grid-2">
-      <section class="card card--lime">
-        <div class="card__head">
+    <div class="stack vision-shell">
+      ${state.visionMode ? `
+        <div class="vision-poster-bar">
           <div>
-            <div class="score-hero">
-              <div class="score-big" id="liveScoreBig">${score10.toFixed(1)}<span>/10</span></div>
-              <span class="delta ${deltaCls}">${deltaTxt}</span>
+            <span class="vision-poster-year">${state.year}</span>
+            <span class="vision-poster-sub">Long-term Vision · ${allTiles.length} ${allTiles.length === 1 ? "tile" : "tiles"}</span>
+          </div>
+          <button type="button" class="lp-ghost-btn" id="exitVisionModeBtn">Exit Vision Mode (Esc)</button>
+        </div>
+      ` : `
+        <div class="vision-topbar">
+          <div class="vision-topbar__left">
+            <div class="pill-group" role="tablist" aria-label="Vision year">
+              ${YEARS.map((y) => `<button type="button" class="chip ${state.year === y ? "is-active" : ""}" data-year="${y}">${y}</button>`).join("")}
             </div>
+            <div class="vision-stats">
+              <span><strong>${allTiles.length}</strong> ${allTiles.length === 1 ? "tile" : "tiles"}</span>
+              ${motionCount ? `<span>· <strong>${motionCount}</strong> in motion</span>` : ""}
+              ${achievedCount ? `<span>· <strong>${achievedCount}</strong> achieved</span>` : ""}
+            </div>
+          </div>
+          <div class="vision-topbar__right">
+            ${allTiles.length > 0 ? `<button type="button" class="lp-ghost-btn" id="enterVisionModeBtn" title="Clean full-screen poster view">✦ Vision Mode</button>` : ""}
+            <button type="button" class="btn-primary" id="toggleVisionFormBtn">${state.formOpen ? "Close" : "+ Add Vision"}</button>
           </div>
         </div>
 
-        <div class="radar-wrap" id="liveRadarWrap">${renderRadarSVG(displayScores, prevScores)}</div>
-
-        <div class="area-list" id="liveAreaList">
-          ${LIFE_AREAS.map((a) => {
-            const val = displayScores[a.id] ?? 0;
-            return `
-              <div class="area-row">
-                <div class="area-row__top">
-                  <span>${a.name}</span>
-                  <span class="area-row__val" data-bar-val="${a.id}" style="color:${a.color}">${val}</span>
-                </div>
-                <div class="bar"><i data-bar-fill="${a.id}" style="width:${val}%;background:${a.color}"></i></div>
-              </div>`;
+        <div class="pill-group vision-pillars" role="tablist" aria-label="Filter by pillar">
+          <button type="button" class="chip ${state.pillarFilter === "all" ? "is-active" : ""}" data-pillar="all">All (${allTiles.length})</button>
+          ${PILLARS.map((p) => {
+            const c = allTiles.filter((t) => t.pillar === p.id).length;
+            return `<button type="button" class="chip ${state.pillarFilter === p.id ? "is-active" : ""}" data-pillar="${p.id}"><span class="pillar-dot" style="background:${p.color}"></span>${p.label}${c ? ` (${c})` : ""}</button>`;
           }).join("")}
         </div>
-      </section>
 
-      <div class="stack">
-        <section class="card">
-          <div class="card__head">
-            <h2 class="card__title">Weekly check-in</h2>
-            <span class="card__sub">${today}</span>
-          </div>
+        ${state.formOpen ? `
+          <section class="card vision-builder" id="visionBuilderCard">
+            <div class="card__head">
+              <div>
+                <h2 class="card__title">${editing ? `Edit ${state.year} tile` : `Add to ${state.year} Vision Board`}</h2>
+                <span class="card__sub">Keep it visual and concrete — 6 to 9 high-conviction tiles beat a crowded board.</span>
+              </div>
+              <button type="button" class="lp-ghost-btn" id="cancelVisionFormBtn">Cancel</button>
+            </div>
+            <form id="visionForm" class="vision-form">
+              <div class="vision-form__row">
+                <input class="input grow" name="title" placeholder="Concrete outcome — e.g. Ship LimePane to 1,000 users, Solo trip to Japan…" value="${esc(editing?.title || "")}" required />
+                <select class="select" name="pillar" aria-label="Life pillar">
+                  ${PILLARS.map((p) => `<option value="${p.id}" ${(editing?.pillar || "career") === p.id ? "selected" : ""}>${p.label}</option>`).join("")}
+                </select>
+                <select class="select" name="quarter" aria-label="Target quarter">
+                  ${VISION_QUARTERS.map((q) => `<option value="${q}" ${(editing?.quarter || "All Year") === q ? "selected" : ""}>${q}</option>`).join("")}
+                </select>
+                <select class="select" name="status" aria-label="Status">
+                  <option value="dreaming" ${(editing?.status || "dreaming") === "dreaming" ? "selected" : ""}>Dreaming</option>
+                  <option value="in_motion" ${editing?.status === "in_motion" ? "selected" : ""}>In Motion</option>
+                  <option value="achieved" ${editing?.status === "achieved" ? "selected" : ""}>Achieved ✓</option>
+                </select>
+              </div>
+              <div class="vision-form__row">
+                <input class="input grow" name="subtitle" placeholder="Who I am / why it matters (optional)…" value="${esc(editing?.subtitle || "")}" />
+              </div>
+              <div class="vision-form__row vision-form__media">
+                <input class="input grow" name="imageUrl" id="visionImageUrl" type="text" inputmode="url" placeholder="Cover image URL (optional) — or upload an image →" value="${esc(imgPreview)}" />
+                <label class="lp-ghost-btn vision-upload-btn" for="visionFileInput">${state.uploading ? "Uploading…" : "Upload image"}</label>
+                <input type="file" id="visionFileInput" accept="image/*" hidden />
+                <label class="vision-feat-check">
+                  <input type="checkbox" name="featured" ${editing?.featured ? "checked" : ""} />
+                  <span>★ Featured (wide)</span>
+                </label>
+                <button type="submit" class="btn-primary">${editing ? "Save tile" : "Add tile"}</button>
+              </div>
+              ${imgPreview ? `
+                <div class="vision-preview">
+                  <img src="${esc(imgPreview)}" alt="Cover preview" />
+                  <button type="button" class="mini-btn" id="clearVisionImgBtn">Remove image</button>
+                </div>
+              ` : ""}
+            </form>
+          </section>
+        ` : ""}
+      `}
 
-          <form id="checkinForm">
-            <div class="slider-grid">
-              ${LIFE_AREAS.map((a) => {
-                const v = state.draftScores[a.id] ?? displayScores[a.id] ?? 75;
-                return `
-                  <div class="slider-field">
-                    <label><span>${a.name}</span><output id="out_${a.id}">${v}</output></label>
-                    <input type="range" min="0" max="100" step="2" value="${v}" data-area="${a.id}" />
-                  </div>`;
-              }).join("")}
-            </div>
-            <div class="field-row">
-              <input class="input" id="chkWin" placeholder="Biggest win this week…" value="${esc(cur?.win || "")}" />
-              <input class="input" id="chkBlocker" placeholder="Main friction or blocker…" value="${esc(cur?.blocker || "")}" />
-            </div>
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
-              <span class="card__sub">Takes 60 seconds · updates radar immediately</span>
-              <button type="submit" class="primary-btn">Save check-in</button>
-            </div>
-          </form>
+      ${filtered.length > 0 ? `
+        <div class="vision-grid">
+          ${filtered.map((t) => {
+            const p = pillarInfo(t.pillar);
+            const st = STATUS_META[t.status] || STATUS_META.dreaming;
+            const hasImg = Boolean(t.imageUrl);
+            return `
+              <article class="vision-tile vision-tile--${esc(t.pillar)} ${t.featured ? "is-featured" : ""} ${hasImg ? "has-image" : ""} ${t.status === "achieved" ? "is-achieved" : ""}">
+                ${hasImg ? `<img class="vision-tile__bg" src="${esc(t.imageUrl)}" alt="" loading="lazy" />` : ""}
+                <div class="vision-tile__scrim"></div>
+                <div class="vision-tile__inner">
+                  <div class="vision-tile__top">
+                    <div class="vision-tile__badges">
+                      <span class="vision-pill"><span class="pillar-dot" style="background:${p.color}"></span>${p.label}</span>
+                      <span class="vision-pill vision-pill--quiet">${esc(t.quarter || "All Year")}</span>
+                    </div>
+                    <button type="button" class="vision-status vision-status--${esc(t.status || "dreaming")}" data-cycle-status="${esc(t.id)}" title="Click to advance status">${st.label}</button>
+                  </div>
+                  <div class="vision-tile__body">
+                    <h3 class="vision-tile__title">${esc(t.title)}</h3>
+                    ${t.subtitle ? `<p class="vision-tile__sub">${esc(t.subtitle)}</p>` : ""}
+                  </div>
+                  ${!state.visionMode ? `
+                    <div class="vision-tile__actions">
+                      <button type="button" class="vision-act-btn ${t.featured ? "is-on" : ""}" data-toggle-feat="${esc(t.id)}" title="${t.featured ? "Unpin wide tile" : "Make wide featured tile"}">${t.featured ? "★ Wide" : "☆ Wide"}</button>
+                      <button type="button" class="vision-act-btn" data-edit-vision="${esc(t.id)}">Edit</button>
+                      <button type="button" class="vision-act-btn vision-act-btn--del" data-del-vision="${esc(t.id)}" title="Remove tile">Remove</button>
+                    </div>
+                  ` : ""}
+                </div>
+              </article>
+            `;
+          }).join("")}
+        </div>
+      ` : `
+        <section class="card vision-empty">
+          <div class="vision-empty__badge">${state.year}</div>
+          <h2 class="vision-empty__title">${allTiles.length === 0 ? `Your ${state.year} Vision Board is open` : "No tiles in this pillar yet"}</h2>
+          <p class="vision-empty__sub">${allTiles.length === 0
+            ? "Keep TimeIsNow for day-to-day execution and use this canvas for the 6–9 long-term outcomes you want to look back on at the end of the year."
+            : "Add a vision tile for this pillar or switch back to All."}</p>
+          ${!state.visionMode ? `<button type="button" class="btn-primary" id="emptyAddVisionBtn">+ Add your first ${state.year} tile</button>` : ""}
         </section>
-
-        <section class="card card--violet">
-          <div class="card__head">
-            <div>
-              <h2 class="card__title">Active focus</h2>
-              <span class="card__sub">${state.quarter}</span>
-            </div>
-            <button type="button" class="round-link" id="jumpGoalsBtn" title="Open all goals">↗</button>
-          </div>
-          <div class="goal-list">
-            ${activeGoals.length ? activeGoals.map((g) => renderGoalRow(g)).join("") : `<div class="card__sub">No active goals yet — pick up to 3 in Goals.</div>`}
-          </div>
-        </section>
-      </div>
+      `}
     </div>
   `;
 
-  // Live-preview radar & bars as user drags sliders!
-  appMain.querySelectorAll('#checkinForm input[type="range"]').forEach((inp) => {
-    inp.addEventListener("input", () => {
-      const id = inp.dataset.area;
-      const val = Number(inp.value);
-      state.draftScores[id] = val;
-      const out = document.getElementById(`out_${id}`);
-      if (out) out.textContent = inp.value;
+  document.getElementById("enterVisionModeBtn")?.addEventListener("click", () => setVisionMode(true));
+  document.getElementById("exitVisionModeBtn")?.addEventListener("click", () => setVisionMode(false));
 
-      const radarWrap = document.getElementById("liveRadarWrap");
-      if (radarWrap) radarWrap.innerHTML = renderRadarSVG(state.draftScores, prevScores);
-      const scoreBig = document.getElementById("liveScoreBig");
-      if (scoreBig) scoreBig.innerHTML = `${avgScore10(state.draftScores).toFixed(1)}<span>/10</span>`;
-      const barVal = appMain.querySelector(`[data-bar-val="${id}"]`);
-      if (barVal) barVal.textContent = String(val);
-      const barFill = appMain.querySelector(`[data-bar-fill="${id}"]`);
-      if (barFill) barFill.style.width = `${val}%`;
-    });
-  });
-
-  document.getElementById("checkinForm").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    await api("POST", "/api/lifeos/checkin", {
-      date: today,
-      scores: state.draftScores,
-      win: document.getElementById("chkWin").value,
-      blocker: document.getElementById("chkBlocker").value,
-    });
+  document.getElementById("toggleVisionFormBtn")?.addEventListener("click", () => {
+    state.formOpen = !state.formOpen;
+    if (!state.formOpen) {
+      state.editingId = null;
+      state.draftImageUrl = "";
+    }
     render();
   });
 
-  document.getElementById("jumpGoalsBtn")?.addEventListener("click", () => switchView("goals"));
-  wireGoalEvents();
-}
-
-function renderGoalRow(g) {
-  const a = areaInfo(g.areaId);
-  return `
-    <div class="goal-item ${g.completed ? "is-done" : ""}" data-gid="${esc(g.id)}">
-      <button type="button" class="goal-check" data-toggle-goal="${esc(g.id)}" title="Toggle complete">${g.completed ? "✓" : ""}</button>
-      <div>
-        <div class="goal-title">${esc(g.title)}</div>
-        <div class="goal-meta">
-          <span class="area-tag" style="color:${a.color}">${a.name}</span>
-          <input type="range" class="goal-slider" min="0" max="100" step="5" value="${g.progress}" data-prog-goal="${esc(g.id)}" />
-          <span class="goal-pct">${g.progress}%</span>
-        </div>
-      </div>
-      <button type="button" class="icon-del" data-del-goal="${esc(g.id)}" title="Remove goal">✕</button>
-    </div>`;
-}
-
-function wireGoalEvents() {
-  appMain.querySelectorAll("[data-toggle-goal]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      const g = (state.data.goals || []).find((x) => x.id === btn.dataset.toggleGoal);
-      if (!g) return;
-      await api("POST", "/api/lifeos/goals", { ...g, completed: !g.completed, progress: !g.completed ? 100 : Math.min(95, g.progress) });
-      render();
-    });
+  document.getElementById("emptyAddVisionBtn")?.addEventListener("click", () => {
+    state.editingId = null;
+    state.draftImageUrl = "";
+    state.formOpen = true;
+    render();
+    document.querySelector("#visionForm input[name='title']")?.focus();
   });
-  appMain.querySelectorAll("[data-prog-goal]").forEach((inp) => {
-    inp.addEventListener("change", async () => {
-      const g = (state.data.goals || []).find((x) => x.id === inp.dataset.progGoal);
-      if (!g) return;
-      const p = Number(inp.value);
-      await api("POST", "/api/lifeos/goals", { ...g, progress: p, completed: p >= 100 });
-      render();
-    });
+
+  document.getElementById("cancelVisionFormBtn")?.addEventListener("click", () => {
+    state.formOpen = false;
+    state.editingId = null;
+    state.draftImageUrl = "";
+    render();
   });
-  appMain.querySelectorAll("[data-del-goal]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
-      await api("DELETE", `/api/lifeos/goals/${encodeURIComponent(btn.dataset.delGoal)}`);
+
+  appMain.querySelectorAll("[data-year]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.year = Number(b.dataset.year);
+      state.editingId = null;
+      state.draftImageUrl = "";
+      syncHeroTitle();
       render();
-    });
+    }));
+
+  appMain.querySelectorAll("[data-pillar]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.pillarFilter = b.dataset.pillar;
+      render();
+    }));
+
+  document.getElementById("clearVisionImgBtn")?.addEventListener("click", () => {
+    state.draftImageUrl = "";
+    const inp = document.getElementById("visionImageUrl");
+    if (inp) inp.value = "";
+    if (editing) editing.imageUrl = "";
+    render();
   });
-}
 
-// ── RENDER: GOALS ─────────────────────────────────────────────────────────────
-function renderGoals() {
-  const all = (state.data.goals || []).filter((g) => g.quarter === state.quarter);
-  const filtered = state.areaFilter === "all" ? all : all.filter((g) => g.areaId === state.areaFilter);
+  document.getElementById("visionFileInput")?.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    state.uploading = true;
+    render();
+    try {
+      const dataUrl = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch("/api/images", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ fileName: file.name, dataUrl }),
+        credentials: "include",
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Upload failed");
+      state.draftImageUrl = json.url || json.urlPath || "";
+    } catch (err) {
+      alert(err.message || "Could not upload image");
+    } finally {
+      state.uploading = false;
+      render();
+    }
+  });
 
-  appMain.innerHTML = `
-    <div class="stack">
-      <section class="card card--lime">
-        <div class="toolbar">
-          <div>
-            <h2 class="card__title">Focus for ${state.quarter}</h2>
-            <span class="card__sub">Keep active goals to 3–5 per quarter so they actually ship.</span>
-          </div>
-          <div class="pill-group">
-            ${QUARTERS.map((q) => `<button type="button" class="chip ${state.quarter === q ? "is-active" : ""}" data-q="${q}">${q}</button>`).join("")}
-          </div>
-        </div>
-
-        <form class="add-goal-bar" id="addGoalForm" style="margin-bottom:0">
-          <input class="input" id="newGoalTitle" placeholder="What outcome matters most this quarter?" required />
-          <select class="select" id="newGoalArea">
-            ${LIFE_AREAS.map((a) => `<option value="${a.id}">${a.name}</option>`).join("")}
-          </select>
-          <button type="submit" class="primary-btn">Add goal</button>
-        </form>
-      </section>
-
-      <section class="card">
-        <div class="pill-group" style="margin-bottom:18px;">
-          <button type="button" class="chip ${state.areaFilter === "all" ? "is-active" : ""}" data-af="all">All (${all.length})</button>
-          ${LIFE_AREAS.map((a) => `<button type="button" class="chip ${state.areaFilter === a.id ? "is-active" : ""}" data-af="${a.id}">${a.name}</button>`).join("")}
-        </div>
-
-        <div class="goal-list">
-          ${filtered.length ? filtered.map((g) => renderGoalRow(g)).join("") : `<div class="card__sub" style="padding:10px 0;">No goals here yet — add your top priority above.</div>`}
-        </div>
-      </section>
-    </div>
-  `;
-
-  appMain.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => { state.quarter = b.dataset.q; render(); }));
-  appMain.querySelectorAll("[data-af]").forEach((b) => b.addEventListener("click", () => { state.areaFilter = b.dataset.af; render(); }));
-  document.getElementById("addGoalForm").addEventListener("submit", async (e) => {
+  document.getElementById("visionForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const title = document.getElementById("newGoalTitle").value.trim();
-    const areaId = document.getElementById("newGoalArea").value;
+    const fd = new FormData(e.target);
+    const title = String(fd.get("title") || "").trim();
     if (!title) return;
-    await api("POST", "/api/lifeos/goals", { title, areaId, quarter: state.quarter, progress: 0, completed: false });
+    await api("POST", "/api/lifeos/vision", {
+      id: state.editingId || undefined,
+      year: state.year,
+      title,
+      subtitle: String(fd.get("subtitle") || "").trim(),
+      pillar: String(fd.get("pillar") || "career"),
+      quarter: String(fd.get("quarter") || "All Year"),
+      status: String(fd.get("status") || "dreaming"),
+      imageUrl: String(fd.get("imageUrl") || "").trim(),
+      featured: fd.get("featured") === "on",
+    });
+    state.formOpen = false;
+    state.editingId = null;
+    state.draftImageUrl = "";
     render();
   });
-  wireGoalEvents();
+
+  appMain.querySelectorAll("[data-cycle-status]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const tile = (state.data.visionTiles || []).find((x) => x.id === btn.dataset.cycleStatus);
+      if (!tile) return;
+      const next = (STATUS_META[tile.status] || STATUS_META.dreaming).next;
+      await api("POST", "/api/lifeos/vision", { ...tile, status: next });
+      render();
+    }));
+
+  appMain.querySelectorAll("[data-toggle-feat]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const tile = (state.data.visionTiles || []).find((x) => x.id === btn.dataset.toggleFeat);
+      if (!tile) return;
+      await api("POST", "/api/lifeos/vision", { ...tile, featured: !tile.featured });
+      render();
+    }));
+
+  appMain.querySelectorAll("[data-edit-vision]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const tile = (state.data.visionTiles || []).find((x) => x.id === btn.dataset.editVision);
+      if (!tile) return;
+      state.editingId = tile.id;
+      state.draftImageUrl = tile.imageUrl || "";
+      state.formOpen = true;
+      render();
+      document.getElementById("visionBuilderCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }));
+
+  appMain.querySelectorAll("[data-del-vision]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.delVision;
+      if (state.editingId === id) {
+        state.editingId = null;
+        state.formOpen = false;
+      }
+      await api("DELETE", `/api/lifeos/vision/${encodeURIComponent(id)}`);
+      render();
+    }));
 }
 
-// ── RENDER: REVIEW (SWOT + MONTHLY TREND) ────────────────────────────────────
+// ── RENDER: REVIEW (SWOT + MONTHLY REFLECTION) ────────────────────────────────
 function renderReview() {
   const swot = state.data.swot?.[state.quarter] || { strengths: [], weaknesses: [], opportunities: [], threats: [] };
-  const checkins = state.data.checkins || [];
-  const byMonth = new Map();
-  for (const c of checkins) byMonth.set(c.monthKey, c);
-  const months = Array.from(byMonth.entries()).sort((a, b) => a[0].localeCompare(b[0])).slice(-6);
-  const monthlyPoints = months.map(([mk, c]) => ({ label: mk.slice(5), avg: avgScore10(c.scores) }));
-  const curMonth = months.length ? months[months.length - 1][0] : new Date().toISOString().slice(0, 7);
-  const curScores = months.length ? months[months.length - 1][1].scores : null;
-
-  let bestArea = null;
-  let lowArea = null;
-  if (curScores) {
-    bestArea = LIFE_AREAS[0];
-    lowArea = LIFE_AREAS[0];
-    for (const a of LIFE_AREAS) {
-      if ((curScores[a.id] ?? 0) > (curScores[bestArea.id] ?? 0)) bestArea = a;
-      if ((curScores[a.id] ?? 0) < (curScores[lowArea.id] ?? 0)) lowArea = a;
-    }
-  }
+  const curMonth = new Date().toISOString().slice(0, 7);
   const ref = state.data.reflections?.[curMonth] || { topWin: "", keyLesson: "", nextFocus: "" };
 
   appMain.innerHTML = `
@@ -318,7 +387,7 @@ function renderReview() {
         <div class="toolbar">
           <div>
             <h2 class="card__title">Quarterly SWOT · ${state.quarter}</h2>
-            <span class="card__sub">Type an observation and press Enter — promote any insight directly into a Goal.</span>
+            <span class="card__sub">Type an observation and press Enter — promote any insight directly onto your ${state.year} Vision Board.</span>
           </div>
           <div class="pill-group">
             ${QUARTERS.map((q) => `<button type="button" class="chip ${state.quarter === q ? "is-active" : ""}" data-q="${q}">${q}</button>`).join("")}
@@ -336,7 +405,7 @@ function renderReview() {
                     <li class="swot-row">
                       <span>${esc(txt)}</span>
                       <span class="swot-actions">
-                        <button type="button" class="mini-btn" data-promote="${esc(txt)}" title="Turn into a Goal">→ Goal</button>
+                        <button type="button" class="mini-btn" data-promote="${esc(txt)}" title="Add to ${state.year} Vision Board">→ Vision</button>
                         <button type="button" class="icon-del" data-swot-del="${q.key}:${idx}" title="Remove">✕</button>
                       </span>
                     </li>`).join("")}
@@ -352,21 +421,6 @@ function renderReview() {
           <div>
             <h2 class="card__title">Monthly reflection · ${curMonth}</h2>
             <span class="card__sub">Autosaves as you type</span>
-          </div>
-          ${checkins.length || (state.data.goals || []).length ? `<button type="button" class="lp-ghost-btn" id="resetSampleBtn">Reset data</button>` : ""}
-        </div>
-
-        <div class="spark-row">
-          <div>${renderSparklineSVG(monthlyPoints)}</div>
-          <div class="highlights">
-            <div class="stat-card">
-              <div class="card__sub">Strongest area</div>
-              <div class="stat-card__val">${bestArea ? `${bestArea.name} · ${curScores[bestArea.id]}` : "Log a check-in"}</div>
-            </div>
-            <div class="stat-card">
-              <div class="card__sub">Needs attention</div>
-              <div class="stat-card__val">${lowArea ? `${lowArea.name} · ${curScores[lowArea.id]}` : "Log a check-in"}</div>
-            </div>
           </div>
         </div>
 
@@ -388,7 +442,11 @@ function renderReview() {
     </div>
   `;
 
-  appMain.querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", () => { state.quarter = b.dataset.q; render(); }));
+  appMain.querySelectorAll("[data-q]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.quarter = b.dataset.q;
+      render();
+    }));
 
   appMain.querySelectorAll("[data-swot-add]").forEach((inp) => {
     inp.addEventListener("keydown", async (e) => {
@@ -397,7 +455,12 @@ function renderReview() {
       const val = inp.value.trim();
       if (!val) return;
       const key = inp.dataset.swotAdd;
-      const updated = { strengths: [...(swot.strengths || [])], weaknesses: [...(swot.weaknesses || [])], opportunities: [...(swot.opportunities || [])], threats: [...(swot.threats || [])] };
+      const updated = {
+        strengths: [...(swot.strengths || [])],
+        weaknesses: [...(swot.weaknesses || [])],
+        opportunities: [...(swot.opportunities || [])],
+        threats: [...(swot.threats || [])],
+      };
       updated[key].push(val);
       await api("PUT", `/api/lifeos/swot/${state.quarter}`, updated);
       render();
@@ -407,7 +470,12 @@ function renderReview() {
   appMain.querySelectorAll("[data-swot-del]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       const [key, idxStr] = btn.dataset.swotDel.split(":");
-      const updated = { strengths: [...(swot.strengths || [])], weaknesses: [...(swot.weaknesses || [])], opportunities: [...(swot.opportunities || [])], threats: [...(swot.threats || [])] };
+      const updated = {
+        strengths: [...(swot.strengths || [])],
+        weaknesses: [...(swot.weaknesses || [])],
+        opportunities: [...(swot.opportunities || [])],
+        threats: [...(swot.threats || [])],
+      };
       updated[key].splice(Number(idxStr), 1);
       await api("PUT", `/api/lifeos/swot/${state.quarter}`, updated);
       render();
@@ -416,14 +484,17 @@ function renderReview() {
 
   appMain.querySelectorAll("[data-promote]").forEach((btn) => {
     btn.addEventListener("click", async () => {
-      await api("POST", "/api/lifeos/goals", {
+      await api("POST", "/api/lifeos/vision", {
+        year: state.year,
         title: btn.dataset.promote,
-        areaId: "career",
-        quarter: state.quarter,
-        progress: 0,
-        completed: false,
+        subtitle: `Promoted from ${state.quarter} SWOT`,
+        pillar: "career",
+        quarter: "All Year",
+        status: "in_motion",
+        imageUrl: "",
+        featured: false,
       });
-      switchView("goals");
+      switchView("vision");
     });
   });
 
@@ -439,30 +510,33 @@ function renderReview() {
     }, 450);
   };
   ["refWin", "refLesson", "refNext"].forEach((id) => document.getElementById(id)?.addEventListener("input", saveRef));
-
-  document.getElementById("resetSampleBtn")?.addEventListener("click", async () => {
-    if (!confirm("Clear all check-ins, goals, SWOT, and reflections?")) return;
-    await api("POST", "/api/lifeos/reset", {});
-    render();
-  });
 }
 
 function switchView(v) {
   state.view = v;
-  if (heroTitle) heroTitle.textContent = VIEW_TITLES[v] || "Life Pulse";
+  if (v !== "vision" && state.visionMode) {
+    state.visionMode = false;
+    document.body.classList.remove("is-vision-mode");
+  }
+  syncHeroTitle();
   navTabs.querySelectorAll("button").forEach((t) => t.classList.toggle("is-active", t.dataset.view === v));
   render();
 }
 
 function render() {
-  if (state.view === "goals") renderGoals();
-  else if (state.view === "review") renderReview();
-  else renderPulse();
+  if (state.view === "review") renderReview();
+  else renderVision();
 }
 
 navTabs.addEventListener("click", (e) => {
   const btn = e.target.closest("[data-view]");
   if (btn) switchView(btn.dataset.view);
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.visionMode) {
+    setVisionMode(false);
+  }
 });
 
 exportBtn.addEventListener("click", () => {
@@ -479,13 +553,12 @@ async function boot() {
     const res = await fetch("/api/lifeos/state", { credentials: "include" });
     if (res.ok) {
       state.data = await res.json();
-      const { cur } = latestCheckins();
-      if (cur?.scores) state.draftScores = { ...cur.scores };
     }
     setSaving("Synced", false);
   } catch {
     setSaving("Offline", false);
   }
+  syncHeroTitle();
   render();
 
   fetch("/api/auth/refresh", { method: "POST", credentials: "include" })

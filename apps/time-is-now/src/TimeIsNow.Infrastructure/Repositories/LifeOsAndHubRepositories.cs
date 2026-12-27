@@ -44,6 +44,21 @@ public sealed class LifeOsRepository(string theSystemConnectionString) : ILifeOs
           next_focus TEXT NOT NULL DEFAULT '',
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        CREATE TABLE IF NOT EXISTS lifeos_vision_tiles (
+          id TEXT PRIMARY KEY,
+          year INT NOT NULL DEFAULT 2027,
+          title TEXT NOT NULL,
+          subtitle TEXT NOT NULL DEFAULT '',
+          pillar TEXT NOT NULL DEFAULT 'career',
+          quarter TEXT NOT NULL DEFAULT 'All Year',
+          status TEXT NOT NULL DEFAULT 'dreaming',
+          image_url TEXT NOT NULL DEFAULT '',
+          featured BOOLEAN NOT NULL DEFAULT FALSE,
+          sort_order INT NOT NULL DEFAULT 0,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS idx_lifeos_vision_year ON lifeos_vision_tiles(year, featured DESC, sort_order ASC, created_at DESC);
         """;
         await using var cmd = new NpgsqlCommand(ddl, conn);
         await cmd.ExecuteNonQueryAsync(ct);
@@ -79,7 +94,15 @@ public sealed class LifeOsRepository(string theSystemConnectionString) : ILifeOs
             SELECT json_object_agg(month_key, json_build_object(
               'monthKey', month_key, 'topWin', top_win, 'keyLesson', key_lesson, 'nextFocus', next_focus
             )) FROM lifeos_reflections
-          ), '{}'::json)
+          ), '{}'::json),
+          'visionTiles', COALESCE((
+            SELECT json_agg(row_to_json(v)) FROM (
+              SELECT id, year, title, subtitle, pillar, quarter, status,
+                     image_url AS "imageUrl", featured, sort_order AS "sortOrder"
+              FROM lifeos_vision_tiles
+              ORDER BY year DESC, featured DESC, sort_order ASC, created_at DESC
+            ) v
+          ), '[]'::json)
         )::text;
         """;
         await using var cmd = new NpgsqlCommand(sql, conn);
@@ -177,12 +200,49 @@ public sealed class LifeOsRepository(string theSystemConnectionString) : ILifeOs
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
+    public async Task UpsertVisionTileAsync(string id, int year, string title, string subtitle, string pillar, string quarter, string status, string imageUrl, bool featured, int sortOrder, CancellationToken ct = default)
+    {
+        await using var conn = new NpgsqlConnection(theSystemConnectionString);
+        await conn.OpenAsync(ct);
+        await EnsureSchemaAsync(conn, ct);
+        await using var cmd = new NpgsqlCommand("""
+            INSERT INTO lifeos_vision_tiles (id, year, title, subtitle, pillar, quarter, status, image_url, featured, sort_order, updated_at)
+            VALUES (@id, @yr, @title, @sub, @pillar, @q, @st, @img, @feat, @ord, NOW())
+            ON CONFLICT (id) DO UPDATE SET
+              year = EXCLUDED.year, title = EXCLUDED.title, subtitle = EXCLUDED.subtitle,
+              pillar = EXCLUDED.pillar, quarter = EXCLUDED.quarter, status = EXCLUDED.status,
+              image_url = EXCLUDED.image_url, featured = EXCLUDED.featured, sort_order = EXCLUDED.sort_order,
+              updated_at = NOW();
+            """, conn);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("yr", year);
+        cmd.Parameters.AddWithValue("title", title);
+        cmd.Parameters.AddWithValue("sub", subtitle);
+        cmd.Parameters.AddWithValue("pillar", pillar);
+        cmd.Parameters.AddWithValue("q", quarter);
+        cmd.Parameters.AddWithValue("st", status);
+        cmd.Parameters.AddWithValue("img", imageUrl);
+        cmd.Parameters.AddWithValue("feat", featured);
+        cmd.Parameters.AddWithValue("ord", sortOrder);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task DeleteVisionTileAsync(string id, CancellationToken ct = default)
+    {
+        await using var conn = new NpgsqlConnection(theSystemConnectionString);
+        await conn.OpenAsync(ct);
+        await EnsureSchemaAsync(conn, ct);
+        await using var cmd = new NpgsqlCommand("DELETE FROM lifeos_vision_tiles WHERE id = @id;", conn);
+        cmd.Parameters.AddWithValue("id", id);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
     public async Task ResetAllAsync(CancellationToken ct = default)
     {
         await using var conn = new NpgsqlConnection(theSystemConnectionString);
         await conn.OpenAsync(ct);
         await EnsureSchemaAsync(conn, ct);
-        await using var cmd = new NpgsqlCommand("DELETE FROM lifeos_checkins; DELETE FROM lifeos_goals; DELETE FROM lifeos_swot; DELETE FROM lifeos_reflections;", conn);
+        await using var cmd = new NpgsqlCommand("DELETE FROM lifeos_checkins; DELETE FROM lifeos_goals; DELETE FROM lifeos_swot; DELETE FROM lifeos_reflections; DELETE FROM lifeos_vision_tiles;", conn);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 }
