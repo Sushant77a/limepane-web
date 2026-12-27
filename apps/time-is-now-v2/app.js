@@ -76,8 +76,11 @@ let editingScheduleId = null;
 let editScope = "day"; // "day" (override only viewDate) | "template" (update recurring rule)
 let prefillTimes = null; // { start_time, end_time }
 let scheduleError = "";
-let sparkLensFilter = "all"; // "all" | lens name
+let sparkLensFilter = "all"; // "all" | lens name | "archived"
 let sparkSort = "recent"; // "recent" | "rating"
+let sparkView = localStorage.getItem("tin_spark_view") === "list" ? "list" : "cards"; // "cards" | "list"
+let sparkPage = 1;
+const SPARK_PAGE_SIZE = 25;
 let sparkSearch = "";
 let sparkShuffleOffset = 0;
 let editingSparkId = null;
@@ -880,7 +883,7 @@ function renderSchedule() {
 }
 
 function renderTodaySparkCard() {
-  const sparks = data.sparks || [];
+  const sparks = (data.sparks || []).filter((s) => !s.is_archived);
   if (sparks.length === 0) {
     return `
       <section class="card card--violet sched-font" style="padding:18px 24px;">
@@ -920,17 +923,21 @@ function renderTodaySparkCard() {
 }
 
 function renderSparks() {
-  const sparks = data.sparks || [];
-  const editingSpark = editingSparkId ? sparks.find((s) => s.id === editingSparkId) || null : null;
+  const allSparks = data.sparks || [];
+  const activeSparks = allSparks.filter((s) => !s.is_archived);
+  const archivedSparks = allSparks.filter((s) => s.is_archived);
+  const isArchivedTab = sparkLensFilter === "archived";
+  const editingSpark = editingSparkId ? allSparks.find((s) => s.id === editingSparkId) || null : null;
   const editingLink = editingSpark ? parseSparkLink(editingSpark.source_url) : null;
   const activeLens = editingSpark ? editingSpark.lens : "Mindset";
   const activeImp = editingSpark ? Number(editingSpark.importance || 7) : 8;
-  const recall = sparks.length > 0 ? pickRecallSpark(sparks, data.today, sparkShuffleOffset) : null;
+  const recall = activeSparks.length > 0 ? pickRecallSpark(activeSparks, data.today, sparkShuffleOffset) : null;
 
   const q = sparkSearch.trim().toLowerCase();
-  const filtered = sparks
+  const basePool = isArchivedTab ? archivedSparks : activeSparks;
+  const filtered = basePool
     .filter((s) => {
-      if (sparkLensFilter !== "all" && s.lens !== sparkLensFilter) return false;
+      if (!isArchivedTab && sparkLensFilter !== "all" && s.lens !== sparkLensFilter) return false;
       if (q) {
         const hay = `${s.insight} ${s.takeaway} ${s.source} ${s.lens}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -944,6 +951,14 @@ function renderSparks() {
       }
       return b.id - a.id;
     });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / SPARK_PAGE_SIZE));
+  if (sparkPage > totalPages) sparkPage = totalPages;
+  if (sparkPage < 1) sparkPage = 1;
+  const startIdx = (sparkPage - 1) * SPARK_PAGE_SIZE;
+  const paged = filtered.slice(startIdx, startIdx + SPARK_PAGE_SIZE);
+  const showFrom = filtered.length === 0 ? 0 : startIdx + 1;
+  const showTo = Math.min(filtered.length, startIdx + SPARK_PAGE_SIZE);
 
   return `
     <div class="tin-main sched-font">
@@ -981,7 +996,7 @@ function renderSparks() {
         </form>
       </section>
 
-      ${recall && sparks.length > 1 ? `
+      ${recall && activeSparks.length > 1 ? `
         <section class="spark-recall spark-recall--${lensKey(recall.lens)}">
           <div class="spark-recall__top">
             <span class="spark-recall__eyebrow">Daily recall · Lock it into memory</span>
@@ -1002,16 +1017,21 @@ function renderSparks() {
         </section>
       ` : ""}
 
-      <div class="spark-toolbar">
+      <div class="spark-toolbar" id="sparkToolbar">
         <div class="sched-subfilter" role="tablist" aria-label="Filter sparks">
-          <button type="button" class="${sparkLensFilter === "all" ? "is-active" : ""}" data-spark-filter="all">All (${sparks.length})</button>
+          <button type="button" class="${sparkLensFilter === "all" ? "is-active" : ""}" data-spark-filter="all">All (${activeSparks.length})</button>
           ${SPARK_LENSES.map(([val]) => {
-            const c = sparks.filter((s) => s.lens === val).length;
+            const c = activeSparks.filter((s) => s.lens === val).length;
             const k = lensKey(val);
             return `<button type="button" class="${sparkLensFilter === val ? "is-active" : ""}" data-spark-filter="${val}"><span class="spark-dot spark-dot--${k}"></span>${val}${c ? ` (${c})` : ""}</button>`;
           }).join("")}
+          <button type="button" class="${isArchivedTab ? "is-active" : ""}" data-spark-filter="archived">Archived${archivedSparks.length ? ` (${archivedSparks.length})` : ""}</button>
         </div>
         <div class="spark-toolbar__right">
+          <div class="spark-sort" role="tablist" aria-label="View mode">
+            <button type="button" class="${sparkView === "cards" ? "is-active" : ""}" data-spark-view="cards" title="Card view">Cards</button>
+            <button type="button" class="${sparkView === "list" ? "is-active" : ""}" data-spark-view="list" title="Compact list view">List</button>
+          </div>
           <div class="spark-sort" role="tablist" aria-label="Sort sparks">
             <button type="button" class="${sparkSort === "recent" ? "is-active" : ""}" data-spark-sort="recent">Recent</button>
             <button type="button" class="${sparkSort === "rating" ? "is-active" : ""}" data-spark-sort="rating">Rating</button>
@@ -1020,38 +1040,77 @@ function renderSparks() {
         </div>
       </div>
 
-      ${filtered.length > 0 ? `
-        <div class="spark-grid">
-          ${filtered.map((s) => `
-            <article class="spark-card spark-card--${lensKey(s.lens)}">
-              <div style="display:flex;flex-direction:column;gap:12px;">
-                <div class="spark-card__top">
-                  <div class="spark-card__badges">
+      ${paged.length > 0 ? `
+        ${sparkView === "list" ? `
+          <div class="spark-list">
+            ${paged.map((s) => `
+              <article class="spark-row spark-row--${lensKey(s.lens)} ${s.is_archived ? "is-archived" : ""}">
+                <div class="spark-row__main">
+                  <div class="spark-row__meta">
                     <span class="${lensPillClass(s.lens)}">${esc(s.lens)}</span>
                     ${s.source ? `<span class="pill pill--source">${esc(s.source)}</span>` : ""}
+                    <span class="spark-card__date">${s.created_date}${s.recall_count > 0 ? ` · ${s.recall_count}×` : ""}</span>
                   </div>
-                  ${renderRateSelect(s)}
+                  <div class="spark-row__insight">${esc(s.insight)}</div>
+                  ${s.takeaway ? `<div class="spark-row__takeaway"><strong>→ </strong>${esc(s.takeaway)}</div>` : ""}
                 </div>
-                <div class="spark-card__insight">${esc(s.insight)}</div>
-                ${s.takeaway ? `<div class="spark-card__takeaway"><strong style="color:var(--lp-accent-text);">→ </strong>${esc(s.takeaway)}</div>` : ""}
-              </div>
-              <div class="spark-card__foot">
-                <span class="spark-card__date">${s.created_date}${s.recall_count > 0 ? ` · Recalled ${s.recall_count}×` : ""}</span>
-                <div class="spark-card__btns">
+                <div class="spark-row__actions">
                   ${renderSparkLinkBtn(s)}
-                  <button type="button" class="btn-quiet" data-spark-to-note="${s.id}" title="Expand into a full note in LimePane Notes">Send to Notes ↗</button>
+                  ${renderRateSelect(s)}
+                  <button type="button" class="btn-quiet" data-spark-to-note="${s.id}" title="Expand into a full note in LimePane Notes">Notes ↗</button>
                   <button type="button" class="btn-quiet" data-edit-spark="${s.id}">Edit</button>
+                  <button type="button" class="btn-quiet" data-archive-spark="${s.id}" data-archive-next="${s.is_archived ? "0" : "1"}">${s.is_archived ? "Restore" : "Archive"}</button>
                   <button type="button" class="btn-del" data-del-spark="${s.id}">Remove</button>
                 </div>
-              </div>
-            </article>
-          `).join("")}
-        </div>
+              </article>
+            `).join("")}
+          </div>
+        ` : `
+          <div class="spark-grid">
+            ${paged.map((s) => `
+              <article class="spark-card spark-card--${lensKey(s.lens)} ${s.is_archived ? "is-archived" : ""}">
+                <div style="display:flex;flex-direction:column;gap:12px;">
+                  <div class="spark-card__top">
+                    <div class="spark-card__badges">
+                      <span class="${lensPillClass(s.lens)}">${esc(s.lens)}</span>
+                      ${s.source ? `<span class="pill pill--source">${esc(s.source)}</span>` : ""}
+                    </div>
+                    ${renderRateSelect(s)}
+                  </div>
+                  <div class="spark-card__insight">${esc(s.insight)}</div>
+                  ${s.takeaway ? `<div class="spark-card__takeaway"><strong style="color:var(--lp-accent-text);">→ </strong>${esc(s.takeaway)}</div>` : ""}
+                </div>
+                <div class="spark-card__foot">
+                  <span class="spark-card__date">${s.created_date}${s.recall_count > 0 ? ` · Recalled ${s.recall_count}×` : ""}</span>
+                  <div class="spark-card__btns">
+                    ${renderSparkLinkBtn(s)}
+                    <button type="button" class="btn-quiet" data-spark-to-note="${s.id}" title="Expand into a full note in LimePane Notes">Send to Notes ↗</button>
+                    <button type="button" class="btn-quiet" data-edit-spark="${s.id}">Edit</button>
+                    <button type="button" class="btn-quiet" data-archive-spark="${s.id}" data-archive-next="${s.is_archived ? "0" : "1"}">${s.is_archived ? "Restore" : "Archive"}</button>
+                    <button type="button" class="btn-del" data-del-spark="${s.id}">Remove</button>
+                  </div>
+                </div>
+              </article>
+            `).join("")}
+          </div>
+        `}
+        ${totalPages > 1 ? `
+          <div class="spark-pager" aria-label="Sparks pagination">
+            <span class="spark-pager__info">Showing ${showFrom}–${showTo} of ${filtered.length}</span>
+            <div class="spark-pager__btns">
+              <button type="button" class="btn-quiet" data-spark-page="${sparkPage - 1}" ${sparkPage <= 1 ? "disabled" : ""}>← Prev</button>
+              <span class="spark-pager__num">Page ${sparkPage} / ${totalPages}</span>
+              <button type="button" class="btn-quiet" data-spark-page="${sparkPage + 1}" ${sparkPage >= totalPages ? "disabled" : ""}>Next →</button>
+            </div>
+          </div>
+        ` : ""}
       ` : `
         <section class="card">
-          <div class="empty">${sparks.length === 0
-            ? "No sparks saved yet — drop your next podcast discovery or sudden realization above, and TimeIsNow will resurface one each day on Today."
-            : "No sparks match this filter."}</div>
+          <div class="empty">${isArchivedTab
+            ? "No archived sparks yet — archive sparks you've already internalized to keep your active deck crisp."
+            : activeSparks.length === 0
+              ? "No active sparks yet — drop your next podcast discovery or sudden realization above, and TimeIsNow will resurface one each day on Today."
+              : "No sparks match this filter."}</div>
         </section>
       `}
     </div>
@@ -1516,12 +1575,31 @@ function bind() {
   mainView.querySelectorAll("[data-spark-filter]").forEach((el) =>
     el.addEventListener("click", () => {
       sparkLensFilter = el.dataset.sparkFilter;
+      sparkPage = 1;
       render();
+    }));
+
+  mainView.querySelectorAll("[data-spark-view]").forEach((el) =>
+    el.addEventListener("click", () => {
+      sparkView = el.dataset.sparkView === "list" ? "list" : "cards";
+      try { localStorage.setItem("tin_spark_view", sparkView); } catch { /* ignore */ }
+      render();
+    }));
+
+  mainView.querySelectorAll("[data-spark-page]").forEach((el) =>
+    el.addEventListener("click", () => {
+      const next = Number(el.dataset.sparkPage);
+      if (Number.isFinite(next) && next >= 1) {
+        sparkPage = next;
+        render();
+        document.getElementById("sparkToolbar")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
     }));
 
   document.getElementById("sparkSearchInput")?.addEventListener("input", (e) => {
     const pos = e.target.selectionStart;
     sparkSearch = e.target.value;
+    sparkPage = 1;
     render();
     const nextInput = document.getElementById("sparkSearchInput");
     if (nextInput) {
@@ -1546,7 +1624,16 @@ function bind() {
   mainView.querySelectorAll("[data-spark-sort]").forEach((el) =>
     el.addEventListener("click", () => {
       sparkSort = el.dataset.sparkSort;
+      sparkPage = 1;
       render();
+    }));
+
+  mainView.querySelectorAll("[data-archive-spark]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      const id = Number(el.dataset.archiveSpark);
+      const nextArchived = el.dataset.archiveNext === "1";
+      await api(`/api/tin/sparks/${id}`, "PATCH", { archived: nextArchived });
+      await load();
     }));
 
   mainView.querySelectorAll("[data-rate-spark]").forEach((el) =>

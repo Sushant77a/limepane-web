@@ -341,7 +341,8 @@ public sealed partial class TinWorkspaceService(ITinWorkspaceRepository repo) : 
             var l = Str(body, "lens", "Mindset");
             lens = ValidLenses.Contains(l) ? l : "Mindset";
         }
-        await repo.UpdateSparkAsync(userId, id, imp, recalled, recallDate, insight, takeaway, source, sourceUrl, lens, ct);
+        bool? archived = HasProp(body, "archived") ? Bool(body, "archived") : null;
+        await repo.UpdateSparkAsync(userId, id, imp, recalled, recallDate, insight, takeaway, source, sourceUrl, lens, archived, ct);
         return new TinResult(200, OkJson);
     }
 

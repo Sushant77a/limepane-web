@@ -34,6 +34,6 @@ public interface ITinWorkspaceRepository
     Task DeleteJournalAsync(int userId, int id, CancellationToken ct = default);
 
     Task<string> CreateSparkAsync(int userId, string insight, string takeaway, string source, string sourceUrl, string lens, int importance, CancellationToken ct = default);
-    Task UpdateSparkAsync(int userId, int id, int? importance, bool recalled, string? recallDate, string? insight, string? takeaway, string? source, string? sourceUrl, string? lens, CancellationToken ct = default);
+    Task UpdateSparkAsync(int userId, int id, int? importance, bool recalled, string? recallDate, string? insight, string? takeaway, string? source, string? sourceUrl, string? lens, bool? archived, CancellationToken ct = default);
     Task DeleteSparkAsync(int userId, int id, CancellationToken ct = default);
 }

@@ -1259,6 +1259,128 @@ body[data-tab="journal"] .lp-hero h1 {
   text-decoration: none;
 }
 
+.spark-card.is-archived,
+.spark-row.is-archived {
+  opacity: 0.82;
+}
+
+/* ── Sparks: Compact List View & Pagination ── */
+.spark-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.spark-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(32, 35, 31, 0.08);
+  border-left: 4px solid var(--lp-border-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+.spark-row:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px rgba(24, 29, 22, 0.06);
+}
+:root[data-lp-theme="dark"] .spark-row {
+  background: rgba(26, 30, 26, 0.72);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+.spark-row--mindset     { border-left-color: #f97316; }
+.spark-row--health      { border-left-color: #10b981; }
+.spark-row--engineering { border-left-color: #3b82f6; }
+.spark-row--work        { border-left-color: #f59e0b; }
+.spark-row--people      { border-left-color: #8b5cf6; }
+.spark-row--idea        { border-left-color: #96d117; }
+
+.spark-row__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.spark-row__meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.spark-row__insight {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--lp-ink);
+  word-break: break-word;
+}
+.spark-row__takeaway {
+  font-size: 13px;
+  color: var(--lp-ink-2);
+  line-height: 1.4;
+}
+.spark-row__takeaway strong {
+  color: var(--lp-accent-text);
+}
+.spark-row__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+@media (max-width: 820px) {
+  .spark-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .spark-row__actions {
+    justify-content: flex-end;
+    padding-top: 6px;
+    border-top: 1px solid var(--lp-border);
+  }
+}
+
+.spark-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  border-radius: 14px;
+  background: var(--lp-surface);
+  border: 1px solid var(--lp-border);
+  font-variant-numeric: tabular-nums;
+}
+.spark-pager__info {
+  font-size: 13px;
+  color: var(--lp-muted);
+}
+.spark-pager__btns {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.spark-pager__num {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--lp-ink-2);
+  padding: 0 4px;
+}
+.spark-pager__btns button[disabled] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
 .pill--mindset { color: var(--lp-coral); background: var(--lp-coral-bg); }
 .pill--engineering { color: var(--lp-sky); background: var(--lp-sky-bg); }
 .pill--people { color: var(--lp-violet); background: var(--lp-violet-bg); }

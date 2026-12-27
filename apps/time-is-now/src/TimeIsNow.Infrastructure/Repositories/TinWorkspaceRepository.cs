@@ -130,8 +130,9 @@ public sealed class TinWorkspaceRepository(string connectionString) : ITinWorksp
             FROM (
               SELECT id, insight, takeaway, source, source_url, lens, importance, tags,
                      recall_count, last_recalled_at::text AS last_recalled_at,
+                     (archived_at IS NOT NULL) AS is_archived,
                      to_char(created_at, 'YYYY-MM-DD') AS created_date, created_at
-              FROM tin_sparks WHERE user_id = @uid AND archived_at IS NULL
+              FROM tin_sparks WHERE user_id = @uid
             ) sp
           ), '[]'::json)
         )::text;
@@ -465,7 +466,7 @@ public sealed class TinWorkspaceRepository(string connectionString) : ITinWorksp
             cmd.Parameters.AddWithValue("imp", importance);
         }, ct);
 
-    public Task UpdateSparkAsync(int userId, int id, int? importance, bool recalled, string? recallDate, string? insight, string? takeaway, string? source, string? sourceUrl, string? lens, CancellationToken ct = default)
+    public Task UpdateSparkAsync(int userId, int id, int? importance, bool recalled, string? recallDate, string? insight, string? takeaway, string? source, string? sourceUrl, string? lens, bool? archived, CancellationToken ct = default)
     {
         var sets = new List<string>();
         return ExecAsync("", cmd =>
@@ -482,6 +483,7 @@ public sealed class TinWorkspaceRepository(string connectionString) : ITinWorksp
             if (source is not null) { sets.Add("source = @source"); cmd.Parameters.AddWithValue("source", source); }
             if (sourceUrl is not null) { sets.Add("source_url = @surl"); cmd.Parameters.AddWithValue("surl", sourceUrl); }
             if (lens is not null) { sets.Add("lens = @lens"); cmd.Parameters.AddWithValue("lens", lens); }
+            if (archived.HasValue) { sets.Add(archived.Value ? "archived_at = NOW()" : "archived_at = NULL"); }
             if (sets.Count == 0) { cmd.CommandText = "SELECT 1;"; return; }
             cmd.Parameters.AddWithValue("id", id);
             cmd.Parameters.AddWithValue("uid", userId);
