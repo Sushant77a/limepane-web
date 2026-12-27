@@ -325,6 +325,101 @@ function renderRateSelect(spark) {
   `;
 }
 
+function parseTimestampToSeconds(raw) {
+  const s = String(raw || "").trim().toLowerCase();
+  if (!s) return null;
+  if (/^\d+s?$/.test(s)) return Math.max(0, parseInt(s, 10));
+  const hms = s.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  if (hms && (hms[1] || hms[2] || hms[3])) {
+    return (Number(hms[1] || 0) * 3600) + (Number(hms[2] || 0) * 60) + Number(hms[3] || 0);
+  }
+  const parts = s.split(":").map((p) => p.trim());
+  if ((parts.length === 2 || parts.length === 3) && parts.every((p) => /^\d+$/.test(p))) {
+    const nums = parts.map(Number);
+    if (nums.length === 2) return nums[0] * 60 + nums[1];
+    return nums[0] * 3600 + nums[1] * 60 + nums[2];
+  }
+  return null;
+}
+
+function formatSecondsAsTimestamp(sec) {
+  if (sec === null || sec === undefined || Number.isNaN(sec) || sec <= 0) return "";
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+function isYouTubeHost(hostname) {
+  const h = (hostname || "").toLowerCase();
+  return h === "youtu.be" || h === "youtube.com" || h.endsWith(".youtube.com");
+}
+
+function parseSparkLink(rawUrl) {
+  const raw = String(rawUrl || "").trim();
+  if (!raw) return null;
+  let u;
+  try {
+    u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+  const isYt = isYouTubeHost(u.hostname);
+  let seconds = null;
+  let cleanUrl = u.toString();
+  if (isYt) {
+    const rawT = u.searchParams.get("t") || u.searchParams.get("start");
+    seconds = parseTimestampToSeconds(rawT);
+    const stripped = new URL(u.toString());
+    stripped.searchParams.delete("t");
+    stripped.searchParams.delete("start");
+    cleanUrl = stripped.toString();
+  }
+  return {
+    href: u.toString(),
+    cleanUrl,
+    isYouTube: isYt,
+    seconds,
+    tsLabel: seconds ? formatSecondsAsTimestamp(seconds) : "",
+  };
+}
+
+function buildSparkSourceUrl(rawUrl, rawTimestamp) {
+  const raw = String(rawUrl || "").trim();
+  if (!raw) return "";
+  let u;
+  try {
+    u = new URL(/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+  } catch {
+    return raw;
+  }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+  if (isYouTubeHost(u.hostname)) {
+    const ts = parseTimestampToSeconds(rawTimestamp);
+    if (ts !== null && ts > 0) {
+      u.searchParams.set("t", String(ts));
+      u.searchParams.delete("start");
+    } else if (String(rawTimestamp || "").trim() === "") {
+      // Keep any ?t= that was already embedded directly in rawUrl
+    }
+  }
+  return u.toString();
+}
+
+function renderSparkLinkBtn(spark) {
+  const info = parseSparkLink(spark?.source_url);
+  if (!info) return "";
+  if (info.isYouTube) {
+    const label = info.tsLabel ? `▶ ${info.tsLabel} ↗` : "▶ Watch ↗";
+    const title = info.tsLabel ? `Jump to YouTube at ${info.tsLabel}` : "Open YouTube video";
+    return `<a class="spark-yt-btn" href="${esc(info.href)}" target="_blank" rel="noopener noreferrer" title="${esc(title)}">${label}</a>`;
+  }
+  return `<a class="btn-quiet spark-link-btn" href="${esc(info.href)}" target="_blank" rel="noopener noreferrer" title="Open source link">Source ↗</a>`;
+}
+
 function suggestDefaultTimes(items) {
   if (prefillTimes) return prefillTimes;
   if (items && items.length > 0) {
@@ -815,6 +910,7 @@ function renderTodaySparkCard() {
           ${recall.recall_count > 0 ? `<span class="pill">Recalled ${recall.recall_count}×</span>` : ""}
         </div>
         <div class="spark-recall__actions">
+          ${renderSparkLinkBtn(recall)}
           ${renderRateSelect(recall)}
           <button type="button" class="btn-quiet" data-recall-spark="${recall.id}">Remembered ✓</button>
         </div>
@@ -826,6 +922,7 @@ function renderTodaySparkCard() {
 function renderSparks() {
   const sparks = data.sparks || [];
   const editingSpark = editingSparkId ? sparks.find((s) => s.id === editingSparkId) || null : null;
+  const editingLink = editingSpark ? parseSparkLink(editingSpark.source_url) : null;
   const activeLens = editingSpark ? editingSpark.lens : "Mindset";
   const activeImp = editingSpark ? Number(editingSpark.importance || 7) : 8;
   const recall = sparks.length > 0 ? pickRecallSpark(sparks, data.today, sparkShuffleOffset) : null;
@@ -863,6 +960,10 @@ function renderSparks() {
             <input class="grow" name="takeaway" placeholder="How to apply it / one-line rule (optional)…" value="${esc(editingSpark?.takeaway || "")}" />
           </div>
           <div class="add-row" style="margin-bottom:0;">
+            <input class="grow" name="source_url" id="sparkSourceUrl" type="text" inputmode="url" placeholder="YouTube or source URL (optional) — e.g. https://youtu.be/..." value="${esc(editingLink ? editingLink.cleanUrl : (editingSpark?.source_url || ""))}" />
+            <input class="spark-ts-input" name="source_ts" id="sparkSourceTs" placeholder="Time (e.g. 14:32)" title="Exact YouTube timestamp — MM:SS, H:MM:SS, or seconds" value="${esc(editingLink?.tsLabel || "")}" />
+          </div>
+          <div class="add-row" style="margin-bottom:0;">
             <input class="grow" name="source" placeholder="Source — e.g. Huberman podcast, book, conversation (optional)…" value="${esc(editingSpark?.source || "")}" />
             <select name="lens" id="sparkLensSelect" aria-label="Lens">
               ${SPARK_LENSES.map(([val, lbl]) =>
@@ -885,6 +986,7 @@ function renderSparks() {
           <div class="spark-recall__top">
             <span class="spark-recall__eyebrow">Daily recall · Lock it into memory</span>
             <div class="spark-recall__actions">
+              ${renderSparkLinkBtn(recall)}
               ${renderRateSelect(recall)}
               <button type="button" class="btn-quiet" data-shuffle-spark>Shuffle ↻</button>
               <button type="button" class="btn-quiet" data-recall-spark="${recall.id}">Remembered ✓</button>
@@ -936,6 +1038,7 @@ function renderSparks() {
               <div class="spark-card__foot">
                 <span class="spark-card__date">${s.created_date}${s.recall_count > 0 ? ` · Recalled ${s.recall_count}×` : ""}</span>
                 <div class="spark-card__btns">
+                  ${renderSparkLinkBtn(s)}
                   <button type="button" class="btn-quiet" data-spark-to-note="${s.id}" title="Expand into a full note in LimePane Notes">Send to Notes ↗</button>
                   <button type="button" class="btn-quiet" data-edit-spark="${s.id}">Edit</button>
                   <button type="button" class="btn-del" data-del-spark="${s.id}">Remove</button>
@@ -1380,10 +1483,22 @@ function bind() {
     card.classList.add(lensCardWashClass(e.target.value));
   });
 
+  document.getElementById("sparkSourceUrl")?.addEventListener("change", (e) => {
+    const tsInput = document.getElementById("sparkSourceTs");
+    if (!tsInput || tsInput.value.trim()) return;
+    const parsed = parseSparkLink(e.target.value);
+    if (parsed?.isYouTube && parsed.tsLabel) {
+      tsInput.value = parsed.tsLabel;
+      e.target.value = parsed.cleanUrl;
+    }
+  });
+
   document.getElementById("sparkForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     sparkToast = "";
     const payload = Object.fromEntries(new FormData(e.target));
+    payload.source_url = buildSparkSourceUrl(payload.source_url, payload.source_ts);
+    delete payload.source_ts;
     if (editingSparkId) {
       await api(`/api/tin/sparks/${editingSparkId}`, "PATCH", payload);
       editingSparkId = null;
@@ -1462,10 +1577,12 @@ function bind() {
       if (!sp) return;
       const titleWords = sp.insight.split(/\s+/).slice(0, 7).join(" ");
       const title = titleWords.length < sp.insight.length ? `${titleWords}…` : titleWords;
+      const linkInfo = parseSparkLink(sp.source_url);
       const mdLines = [
         `> ${sp.insight}`,
         sp.takeaway ? `\n**How to apply:** ${sp.takeaway}` : "",
         sp.source ? `\n**Source:** ${sp.source}` : "",
+        linkInfo ? `\n**Link:** [${linkInfo.isYouTube ? (linkInfo.tsLabel ? `Watch at ${linkInfo.tsLabel}` : "Watch on YouTube") : "Open source"}](${linkInfo.href})` : "",
         `\n**Lens:** #${sp.lens.toLowerCase()}`,
       ].filter(Boolean).join("\n");
       const noteId = `spark_${sp.id}`;

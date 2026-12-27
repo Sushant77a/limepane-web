@@ -1215,7 +1215,48 @@ body[data-tab="journal"] .lp-hero h1 {
 .spark-card__btns {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.spark-ts-input {
+  width: 185px;
+  font-variant-numeric: tabular-nums;
+}
+
+.spark-yt-btn {
+  display: inline-flex;
+  align-items: center;
   gap: 4px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: none;
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.11);
+  border: 1px solid rgba(239, 68, 68, 0.24);
+  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+  white-space: nowrap;
+}
+.spark-yt-btn:hover {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.42);
+  transform: translateY(-1px);
+}
+:root[data-lp-theme="dark"] .spark-yt-btn {
+  color: #fca5a5;
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(248, 113, 113, 0.3);
+}
+:root[data-lp-theme="dark"] .spark-yt-btn:hover {
+  background: rgba(239, 68, 68, 0.26);
+  border-color: rgba(248, 113, 113, 0.5);
+}
+
+.spark-link-btn {
+  text-decoration: none;
 }
 
 .pill--mindset { color: var(--lp-coral); background: var(--lp-coral-bg); }
