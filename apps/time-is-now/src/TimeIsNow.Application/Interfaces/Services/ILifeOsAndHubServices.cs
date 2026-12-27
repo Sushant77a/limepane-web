@@ -11,6 +11,7 @@ public interface ILifeOsService
     Task<TinResult> UpsertSwotAsync(string quarter, JsonElement body, CancellationToken ct = default);
     Task<TinResult> UpsertReflectionAsync(string monthKey, JsonElement body, CancellationToken ct = default);
     Task<TinResult> UpsertVisionTileAsync(JsonElement body, CancellationToken ct = default);
+    Task<TinResult> AdjustVisionDoneCountAsync(string id, JsonElement body, CancellationToken ct = default);
     Task<TinResult> DeleteVisionTileAsync(string id, CancellationToken ct = default);
     Task<TinResult> ResetAsync(CancellationToken ct = default);
 }

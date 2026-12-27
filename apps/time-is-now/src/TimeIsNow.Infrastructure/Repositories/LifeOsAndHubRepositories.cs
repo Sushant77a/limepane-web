@@ -55,9 +55,11 @@ public sealed class LifeOsRepository(string theSystemConnectionString) : ILifeOs
           image_url TEXT NOT NULL DEFAULT '',
           featured BOOLEAN NOT NULL DEFAULT FALSE,
           sort_order INT NOT NULL DEFAULT 0,
+          done_count INT NOT NULL DEFAULT 0,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE lifeos_vision_tiles ADD COLUMN IF NOT EXISTS done_count INT NOT NULL DEFAULT 0;
         CREATE INDEX IF NOT EXISTS idx_lifeos_vision_year ON lifeos_vision_tiles(year, featured DESC, sort_order ASC, created_at DESC);
         """;
         await using var cmd = new NpgsqlCommand(ddl, conn);
@@ -98,7 +100,8 @@ public sealed class LifeOsRepository(string theSystemConnectionString) : ILifeOs
           'visionTiles', COALESCE((
             SELECT json_agg(row_to_json(v)) FROM (
               SELECT id, year, title, subtitle, pillar, quarter, status,
-                     image_url AS "imageUrl", featured, sort_order AS "sortOrder"
+                     image_url AS "imageUrl", featured, sort_order AS "sortOrder",
+                     done_count AS "doneCount"
               FROM lifeos_vision_tiles
               ORDER BY year DESC, featured DESC, sort_order ASC, created_at DESC
             ) v
@@ -200,18 +203,19 @@ public sealed class LifeOsRepository(string theSystemConnectionString) : ILifeOs
         await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    public async Task UpsertVisionTileAsync(string id, int year, string title, string subtitle, string pillar, string quarter, string status, string imageUrl, bool featured, int sortOrder, CancellationToken ct = default)
+    public async Task UpsertVisionTileAsync(string id, int year, string title, string subtitle, string pillar, string quarter, string status, string imageUrl, bool featured, int sortOrder, int? doneCount = null, CancellationToken ct = default)
     {
         await using var conn = new NpgsqlConnection(theSystemConnectionString);
         await conn.OpenAsync(ct);
         await EnsureSchemaAsync(conn, ct);
         await using var cmd = new NpgsqlCommand("""
-            INSERT INTO lifeos_vision_tiles (id, year, title, subtitle, pillar, quarter, status, image_url, featured, sort_order, updated_at)
-            VALUES (@id, @yr, @title, @sub, @pillar, @q, @st, @img, @feat, @ord, NOW())
+            INSERT INTO lifeos_vision_tiles (id, year, title, subtitle, pillar, quarter, status, image_url, featured, sort_order, done_count, updated_at)
+            VALUES (@id, @yr, @title, @sub, @pillar, @q, @st, @img, @feat, @ord, COALESCE(@dc, 0), NOW())
             ON CONFLICT (id) DO UPDATE SET
               year = EXCLUDED.year, title = EXCLUDED.title, subtitle = EXCLUDED.subtitle,
               pillar = EXCLUDED.pillar, quarter = EXCLUDED.quarter, status = EXCLUDED.status,
               image_url = EXCLUDED.image_url, featured = EXCLUDED.featured, sort_order = EXCLUDED.sort_order,
+              done_count = COALESCE(@dc, lifeos_vision_tiles.done_count),
               updated_at = NOW();
             """, conn);
         cmd.Parameters.AddWithValue("id", id);
@@ -224,6 +228,22 @@ public sealed class LifeOsRepository(string theSystemConnectionString) : ILifeOs
         cmd.Parameters.AddWithValue("img", imageUrl);
         cmd.Parameters.AddWithValue("feat", featured);
         cmd.Parameters.AddWithValue("ord", sortOrder);
+        cmd.Parameters.AddWithValue("dc", doneCount.HasValue ? Math.Max(0, doneCount.Value) : (object)DBNull.Value);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task AdjustVisionDoneCountAsync(string id, int delta, CancellationToken ct = default)
+    {
+        await using var conn = new NpgsqlConnection(theSystemConnectionString);
+        await conn.OpenAsync(ct);
+        await EnsureSchemaAsync(conn, ct);
+        await using var cmd = new NpgsqlCommand("""
+            UPDATE lifeos_vision_tiles
+            SET done_count = GREATEST(0, done_count + @delta), updated_at = NOW()
+            WHERE id = @id;
+            """, conn);
+        cmd.Parameters.AddWithValue("id", id);
+        cmd.Parameters.AddWithValue("delta", delta);
         await cmd.ExecuteNonQueryAsync(ct);
     }
 

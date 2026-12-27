@@ -102,6 +102,7 @@ function renderVision() {
   const imgPreview = state.draftImageUrl !== "" ? state.draftImageUrl : (editing?.imageUrl || "");
   const achievedCount = allTiles.filter((t) => t.status === "achieved").length;
   const motionCount = allTiles.filter((t) => t.status === "in_motion").length;
+  const totalDone = allTiles.reduce((sum, t) => sum + Number(t.doneCount || 0), 0);
 
   appMain.innerHTML = `
     <div class="stack vision-shell">
@@ -121,13 +122,14 @@ function renderVision() {
             </div>
             <div class="vision-stats">
               <span><strong>${allTiles.length}</strong> ${allTiles.length === 1 ? "tile" : "tiles"}</span>
+              ${totalDone ? `<span>· <strong>${totalDone}×</strong> done</span>` : ""}
               ${motionCount ? `<span>· <strong>${motionCount}</strong> in motion</span>` : ""}
               ${achievedCount ? `<span>· <strong>${achievedCount}</strong> achieved</span>` : ""}
             </div>
           </div>
           <div class="vision-topbar__right">
-            ${allTiles.length > 0 ? `<button type="button" class="lp-ghost-btn" id="enterVisionModeBtn" title="Clean full-screen poster view">✦ Vision Mode</button>` : ""}
-            <button type="button" class="btn-primary" id="toggleVisionFormBtn">${state.formOpen ? "Close" : "+ Add Vision"}</button>
+            ${allTiles.length > 0 ? `<button type="button" class="vision-btn-ghost" id="enterVisionModeBtn" title="Clean full-screen poster view">✦ Vision Mode</button>` : ""}
+            <button type="button" class="vision-btn-primary" id="toggleVisionFormBtn">${state.formOpen ? "✕ Close" : "+ Add Vision"}</button>
           </div>
         </div>
 
@@ -168,13 +170,13 @@ function renderVision() {
               </div>
               <div class="vision-form__row vision-form__media">
                 <input class="input grow" name="imageUrl" id="visionImageUrl" type="text" inputmode="url" placeholder="Cover image URL (optional) — or upload an image →" value="${esc(imgPreview)}" />
-                <label class="lp-ghost-btn vision-upload-btn" for="visionFileInput">${state.uploading ? "Uploading…" : "Upload image"}</label>
+                <label class="vision-btn-ghost vision-upload-btn" for="visionFileInput">${state.uploading ? "Uploading…" : "↑ Upload image"}</label>
                 <input type="file" id="visionFileInput" accept="image/*" hidden />
                 <label class="vision-feat-check">
                   <input type="checkbox" name="featured" ${editing?.featured ? "checked" : ""} />
                   <span>★ Featured (wide)</span>
                 </label>
-                <button type="submit" class="btn-primary">${editing ? "Save tile" : "Add tile"}</button>
+                <button type="submit" class="vision-btn-primary">${editing ? "Save tile" : "Add tile"}</button>
               </div>
               ${imgPreview ? `
                 <div class="vision-preview">
@@ -193,6 +195,7 @@ function renderVision() {
             const p = pillarInfo(t.pillar);
             const st = STATUS_META[t.status] || STATUS_META.dreaming;
             const hasImg = Boolean(t.imageUrl);
+            const doneCount = Number(t.doneCount || 0);
             return `
               <article class="vision-tile vision-tile--${esc(t.pillar)} ${t.featured ? "is-featured" : ""} ${hasImg ? "has-image" : ""} ${t.status === "achieved" ? "is-achieved" : ""}">
                 ${hasImg ? `<img class="vision-tile__bg" src="${esc(t.imageUrl)}" alt="" loading="lazy" />` : ""}
@@ -209,13 +212,25 @@ function renderVision() {
                     <h3 class="vision-tile__title">${esc(t.title)}</h3>
                     ${t.subtitle ? `<p class="vision-tile__sub">${esc(t.subtitle)}</p>` : ""}
                   </div>
-                  ${!state.visionMode ? `
-                    <div class="vision-tile__actions">
-                      <button type="button" class="vision-act-btn ${t.featured ? "is-on" : ""}" data-toggle-feat="${esc(t.id)}" title="${t.featured ? "Unpin wide tile" : "Make wide featured tile"}">${t.featured ? "★ Wide" : "☆ Wide"}</button>
-                      <button type="button" class="vision-act-btn" data-edit-vision="${esc(t.id)}">Edit</button>
-                      <button type="button" class="vision-act-btn vision-act-btn--del" data-del-vision="${esc(t.id)}" title="Remove tile">Remove</button>
-                    </div>
-                  ` : ""}
+                  <div class="vision-tile__foot">
+                    ${state.visionMode ? `
+                      ${doneCount > 0 ? `<span class="vision-done-poster">✓ Done ${doneCount}×</span>` : `<span></span>`}
+                    ` : `
+                      <div class="vision-done-stepper ${doneCount > 0 ? "has-count" : ""}">
+                        <button type="button" class="vision-done-minus" data-done-delta="${esc(t.id)}|-1" ${doneCount <= 0 ? "disabled" : ""} title="Undo one (−1)" aria-label="Decrease done count">−</button>
+                        <button type="button" class="vision-done-btn" data-done-delta="${esc(t.id)}|1" title="Mark done (+1)">
+                          <span class="vision-done-btn__check">✓</span>
+                          <span>Done</span>
+                          ${doneCount > 0 ? `<span class="vision-done-btn__count">${doneCount}×</span>` : ""}
+                        </button>
+                      </div>
+                      <div class="vision-tile__actions">
+                        <button type="button" class="vision-act-btn ${t.featured ? "is-on" : ""}" data-toggle-feat="${esc(t.id)}" title="${t.featured ? "Unpin wide tile" : "Make wide featured tile"}">${t.featured ? "★" : "☆"}</button>
+                        <button type="button" class="vision-act-btn" data-edit-vision="${esc(t.id)}">Edit</button>
+                        <button type="button" class="vision-act-btn vision-act-btn--del" data-del-vision="${esc(t.id)}" title="Remove tile">Remove</button>
+                      </div>
+                    `}
+                  </div>
                 </div>
               </article>
             `;
@@ -228,7 +243,7 @@ function renderVision() {
           <p class="vision-empty__sub">${allTiles.length === 0
             ? "Keep TimeIsNow for day-to-day execution and use this canvas for the 6–9 long-term outcomes you want to look back on at the end of the year."
             : "Add a vision tile for this pillar or switch back to All."}</p>
-          ${!state.visionMode ? `<button type="button" class="btn-primary" id="emptyAddVisionBtn">+ Add your first ${state.year} tile</button>` : ""}
+          ${!state.visionMode ? `<button type="button" class="vision-btn-primary" id="emptyAddVisionBtn">+ Add your first ${state.year} tile</button>` : ""}
         </section>
       `}
     </div>
@@ -334,6 +349,14 @@ function renderVision() {
     state.draftImageUrl = "";
     render();
   });
+
+  appMain.querySelectorAll("[data-done-delta]").forEach((btn) =>
+    btn.addEventListener("click", async () => {
+      const [id, deltaStr] = btn.dataset.doneDelta.split("|");
+      const delta = Number(deltaStr || 1);
+      await api("POST", `/api/lifeos/vision/${encodeURIComponent(id)}/count`, { delta });
+      render();
+    }));
 
   appMain.querySelectorAll("[data-cycle-status]").forEach((btn) =>
     btn.addEventListener("click", async () => {

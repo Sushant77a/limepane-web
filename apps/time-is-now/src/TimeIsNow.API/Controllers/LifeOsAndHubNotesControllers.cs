@@ -45,6 +45,10 @@ public sealed class LifeOsController(ILifeOsService lifeOs) : ControllerBase
     public async Task<IActionResult> UpsertVisionTile([FromBody] JsonElement body, CancellationToken ct) =>
         JsonRes(await lifeOs.UpsertVisionTileAsync(body, ct));
 
+    [HttpPost("vision/{id}/count")]
+    public async Task<IActionResult> AdjustVisionDoneCount(string id, [FromBody] JsonElement body, CancellationToken ct) =>
+        JsonRes(await lifeOs.AdjustVisionDoneCountAsync(id, body, ct));
+
     [HttpDelete("vision/{id}")]
     public async Task<IActionResult> DeleteVisionTile(string id, CancellationToken ct) =>
         JsonRes(await lifeOs.DeleteVisionTileAsync(id, ct));

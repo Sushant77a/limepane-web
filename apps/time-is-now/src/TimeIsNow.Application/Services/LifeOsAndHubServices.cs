@@ -165,9 +165,24 @@ public sealed partial class LifeOsService(ILifeOsRepository repo) : ILifeOsServi
         if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("sortOrder", out var sp) && sp.ValueKind == JsonValueKind.Number && sp.TryGetInt32(out var sv))
             sortOrder = sv;
 
-        await repo.UpsertVisionTileAsync(vid, year, title, subtitle, pillar, quarter, status, imageUrl, featured, sortOrder, ct);
+        int? doneCount = null;
+        if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("doneCount", out var dcp) && dcp.ValueKind == JsonValueKind.Number && dcp.TryGetInt32(out var dcv))
+            doneCount = Math.Max(0, dcv);
+
+        await repo.UpsertVisionTileAsync(vid, year, title, subtitle, pillar, quarter, status, imageUrl, featured, sortOrder, doneCount, ct);
         var stateJson = await repo.GetStateJsonAsync(ct);
         return new TinResult(200, $"{{\"ok\":true,\"id\":{JsonSerializer.Serialize(vid)},\"state\":{stateJson}}}");
+    }
+
+    public async Task<TinResult> AdjustVisionDoneCountAsync(string id, JsonElement body, CancellationToken ct = default)
+    {
+        if (!IdRegex().IsMatch(id)) return Bad("Invalid vision tile id");
+        var delta = 1;
+        if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("delta", out var dp) && dp.ValueKind == JsonValueKind.Number && dp.TryGetInt32(out var dv))
+            delta = Math.Clamp(dv, -10, 10);
+        await repo.AdjustVisionDoneCountAsync(id, delta, ct);
+        var stateJson = await repo.GetStateJsonAsync(ct);
+        return new TinResult(200, $"{{\"ok\":true,\"state\":{stateJson}}}");
     }
 
     public async Task<TinResult> DeleteVisionTileAsync(string id, CancellationToken ct = default)
