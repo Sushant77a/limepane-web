@@ -792,7 +792,7 @@ function renderToday() {
           <h2>Open todos</h2>
           <small>${openTodos.length} remaining</small>
         </div>
-        <button type="button" class="tin-icon-add ${todoAddOpen ? "is-open" : ""}" data-toggle-todo-add title="${todoAddOpen ? "Close" : "Add task"}" aria-label="Add task">${todoAddOpen ? "×" : "+"}</button>
+        <button type="button" class="btn" data-toggle-todo-add>${todoAddOpen ? "Close" : "+ New Task"}</button>
       </div>
       ${todoAddOpen ? `
         <form class="add-row tin-inline-add" id="todoForm">
@@ -808,7 +808,7 @@ function renderToday() {
             <input type="checkbox" data-toggle-todo="${t.id}" ${t.is_done ? "checked" : ""} />
             <span class="title">${esc(t.title)}</span>
             <span class="pill">${esc(t.category)}</span>
-          </div>`).join("") || `<div class="empty">Nothing open right now — tap + to add a task.</div>`}
+          </div>`).join("") || `<div class="empty">Nothing open right now — click “+ New Task” to add one.</div>`}
       </div>
     </section>
   ` : "";
@@ -820,7 +820,7 @@ function renderToday() {
           <h2>Daily habits</h2>
           <small>${doneHabits} of ${data.habits.length} done</small>
         </div>
-        <button type="button" class="tin-icon-add ${habitAddOpen ? "is-open" : ""}" data-toggle-habit-add title="${habitAddOpen ? "Close" : "Add daily habit"}" aria-label="Add daily habit">${habitAddOpen ? "×" : "+"}</button>
+        <button type="button" class="btn" data-toggle-habit-add>${habitAddOpen ? "Close" : "+ New Habit"}</button>
       </div>
       ${habitAddOpen ? `
         <form class="add-row tin-inline-add" id="habitForm">
@@ -834,7 +834,7 @@ function renderToday() {
             <input type="checkbox" data-toggle-habit="${h.id}" ${h.done_today ? "checked" : ""} />
             <span class="title">${esc(h.title)}</span>
             <span class="pill">${h.total_logs} days</span>
-          </div>`).join("") || `<div class="empty">No daily habits yet — tap + to add one.</div>`}
+          </div>`).join("") || `<div class="empty">No daily habits yet — click “+ New Habit” to add one.</div>`}
       </div>
     </section>
   ` : "";
@@ -846,7 +846,7 @@ function renderToday() {
           <h2>Goals in progress</h2>
           <small>${data.goals.length} active</small>
         </div>
-        <button type="button" class="tin-icon-add ${goalAddOpen ? "is-open" : ""}" data-toggle-goal-add title="${goalAddOpen ? "Close" : "Add goal"}" aria-label="Add goal">${goalAddOpen ? "×" : "+"}</button>
+        <button type="button" class="btn" data-toggle-goal-add>${goalAddOpen ? "Close" : "+ New Goal"}</button>
       </div>
       ${goalAddOpen ? `
         <form class="add-row tin-inline-add" id="goalForm">
@@ -860,14 +860,12 @@ function renderToday() {
             <span class="title">${esc(g.title)}</span>
             <div class="bar"><i style="width:${g.progress_pct}%"></i></div>
             <span class="pill">${g.progress_pct}%</span>
-          </div>`).join("") || `<div class="empty">No active goals yet — tap + to add one.</div>`}
+          </div>`).join("") || `<div class="empty">No active goals yet — click “+ New Goal” to add one.</div>`}
       </div>
     </section>
   ` : "";
 
-  const pairHtml = (todosHtml && habitsTodayHtml)
-    ? `<div class="grid-2">${todosHtml}${habitsTodayHtml}</div>`
-    : `${todosHtml}${habitsTodayHtml}`;
+  const pairHtml = `${todosHtml}${habitsTodayHtml}`;
 
   const anyVisible = kpis.length > 0 || schedHtml || isModOn("habits") || isModOn("sparks") || todosHtml;
 
@@ -1152,7 +1150,7 @@ function renderSchedule() {
             ? `${doneCount} of ${plannedItems.length} done`
             : `${listToRender.length} template blocks`}</small>
         </div>
-        <button type="button" class="tin-icon-add ${(schedAddOpen || editingItem || prefillTimes) ? "is-open" : ""}" data-toggle-sched-add title="${(schedAddOpen || editingItem || prefillTimes) ? "Close" : "Add schedule block"}" aria-label="Add schedule block">${(schedAddOpen || editingItem || prefillTimes) ? "×" : "+"}</button>
+        <button type="button" class="btn" data-toggle-sched-add>${(schedAddOpen || editingItem || prefillTimes) ? "Close" : "+ New Block"}</button>
       </div>
       <div class="sched-timeline">
         ${rowsHtml.join("") || `<div class="empty">${
@@ -1251,7 +1249,7 @@ function renderSparks() {
           <h2>Sparks</h2>
           <small>${activeSparks.length} active${archivedSparks.length ? ` · ${archivedSparks.length} archived` : ""}</small>
         </div>
-        <button type="button" class="tin-icon-add ${(sparkAddOpen || editingSpark) ? "is-open" : ""}" data-toggle-spark-add title="${(sparkAddOpen || editingSpark) ? "Close" : "Capture a spark"}" aria-label="Capture a spark">${(sparkAddOpen || editingSpark) ? "×" : "+"}</button>
+        <button type="button" class="btn" data-toggle-spark-add>${(sparkAddOpen || editingSpark) ? "Close" : "+ New Spark"}</button>
       </div>
       ${sparkToast ? `<div style="font-size:13.5px;font-weight:600;color:var(--lp-emerald);">${esc(sparkToast)}</div>` : ""}
 
@@ -1419,7 +1417,7 @@ function renderTodos() {
           <h2>Tasks</h2>
           <small>${data.todos.length} total</small>
         </div>
-        <button type="button" class="tin-icon-add ${todoAddOpen ? "is-open" : ""}" data-toggle-todo-add title="${todoAddOpen ? "Close" : "Add task"}" aria-label="Add task">${todoAddOpen ? "×" : "+"}</button>
+        <button type="button" class="btn" data-toggle-todo-add>${todoAddOpen ? "Close" : "+ New Task"}</button>
       </div>
       ${todoAddOpen ? `
         <form class="add-row tin-inline-add" id="todoForm">
@@ -1485,12 +1483,12 @@ function renderHabits() {
         <div class="proto-section__bar">
           <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
             <h2 style="margin:0;font-size:20px;letter-spacing:-0.02em;">Protocols &amp; Experiments</h2>
-            <button type="button" class="tin-icon-add ${protoFormOpen ? "is-open" : ""}" id="toggleProtoFormBtn" title="${protoFormOpen ? "Close builder" : "New Protocol"}" aria-label="New Protocol">${protoFormOpen ? "×" : "+"}</button>
             <div class="sched-subfilter" role="tablist">
               <button type="button" class="${!protoShowArchived ? "is-active" : ""}" data-proto-tab="active">Active (${activeProtos.length})</button>
               <button type="button" class="${protoShowArchived ? "is-active" : ""}" data-proto-tab="past">Completed${pastProtos.length ? ` (${pastProtos.length})` : ""}</button>
             </div>
           </div>
+          <button type="button" class="btn" id="toggleProtoFormBtn">${protoFormOpen ? "Close" : "+ New Protocol"}</button>
         </div>
 
         ${protoFormOpen ? `
@@ -1587,56 +1585,55 @@ function renderHabits() {
         `}
       </section>
 
-      <div class="grid-2">
-        <section class="tin-clean-sec">
-          <div class="tin-clean-sec__head">
-            <div>
-              <h2>Daily habits</h2>
-              <small>${data.habits.length} ${data.habits.length === 1 ? "habit" : "habits"}</small>
-            </div>
-            <button type="button" class="tin-icon-add ${habitAddOpen ? "is-open" : ""}" data-toggle-habit-add title="${habitAddOpen ? "Close" : "Add daily habit"}" aria-label="Add daily habit">${habitAddOpen ? "×" : "+"}</button>
+      <section class="tin-clean-sec">
+        <div class="tin-clean-sec__head">
+          <div>
+            <h2>Daily habits</h2>
+            <small>${data.habits.length} ${data.habits.length === 1 ? "habit" : "habits"}</small>
           </div>
-          ${habitAddOpen ? `
-            <form class="add-row tin-inline-add" id="habitForm">
-              <input class="grow" name="title" placeholder="New daily habit…" required />
-              <button class="btn" type="submit">Add</button>
-            </form>
-          ` : ""}
-          <div class="item-list">
-            ${data.habits.map((h) => `
-              <div class="item ${h.done_today ? "is-done" : ""}">
-                <input type="checkbox" data-toggle-habit="${h.id}" ${h.done_today ? "checked" : ""} />
-                <span class="title">${esc(h.title)}</span>
-                <span class="pill">${h.total_logs} days</span>
-                <button type="button" class="btn-del" data-del-habit="${h.id}">Remove</button>
-              </div>`).join("") || `<div class="empty">No habits yet — tap + to add one.</div>`}
+          <button type="button" class="btn" data-toggle-habit-add>${habitAddOpen ? "Close" : "+ New Habit"}</button>
+        </div>
+        ${habitAddOpen ? `
+          <form class="add-row tin-inline-add" id="habitForm">
+            <input class="grow" name="title" placeholder="New daily habit…" required />
+            <button class="btn" type="submit">Add</button>
+          </form>
+        ` : ""}
+        <div class="item-list">
+          ${data.habits.map((h) => `
+            <div class="item ${h.done_today ? "is-done" : ""}">
+              <input type="checkbox" data-toggle-habit="${h.id}" ${h.done_today ? "checked" : ""} />
+              <span class="title">${esc(h.title)}</span>
+              <span class="pill">${h.total_logs} days</span>
+              <button type="button" class="btn-del" data-del-habit="${h.id}">Remove</button>
+            </div>`).join("") || `<div class="empty">No habits yet — click “+ New Habit” to add one.</div>`}
+        </div>
+      </section>
+
+      <section class="tin-clean-sec">
+        <div class="tin-clean-sec__head">
+          <div>
+            <h2>Goals</h2>
+            <small>${data.goals.length} ${data.goals.length === 1 ? "goal" : "goals"}</small>
           </div>
-        </section>
-        <section class="tin-clean-sec">
-          <div class="tin-clean-sec__head">
-            <div>
-              <h2>Goals</h2>
-              <small>${data.goals.length} ${data.goals.length === 1 ? "goal" : "goals"}</small>
-            </div>
-            <button type="button" class="tin-icon-add ${goalAddOpen ? "is-open" : ""}" data-toggle-goal-add title="${goalAddOpen ? "Close" : "Add goal"}" aria-label="Add goal">${goalAddOpen ? "×" : "+"}</button>
-          </div>
-          ${goalAddOpen ? `
-            <form class="add-row tin-inline-add" id="goalForm">
-              <input class="grow" name="title" placeholder="New goal…" required />
-              <button class="btn" type="submit">Add</button>
-            </form>
-          ` : ""}
-          <div class="item-list">
-            ${data.goals.map((g) => `
-              <div class="item">
-                <span class="title">${esc(g.title)}</span>
-                <input type="range" min="0" max="100" value="${g.progress_pct}" data-goal-pct="${g.id}" style="width:110px;accent-color:var(--lp-accent-text);" />
-                <span class="pill">${g.progress_pct}%</span>
-                <button type="button" class="btn-del" data-del-goal="${g.id}">Remove</button>
-              </div>`).join("") || `<div class="empty">No goals yet — tap + to add one.</div>`}
-          </div>
-        </section>
-      </div>
+          <button type="button" class="btn" data-toggle-goal-add>${goalAddOpen ? "Close" : "+ New Goal"}</button>
+        </div>
+        ${goalAddOpen ? `
+          <form class="add-row tin-inline-add" id="goalForm">
+            <input class="grow" name="title" placeholder="New goal…" required />
+            <button class="btn" type="submit">Add</button>
+          </form>
+        ` : ""}
+        <div class="item-list">
+          ${data.goals.map((g) => `
+            <div class="item">
+              <span class="title">${esc(g.title)}</span>
+              <input type="range" min="0" max="100" value="${g.progress_pct}" data-goal-pct="${g.id}" style="width:110px;accent-color:var(--lp-accent-text);" />
+              <span class="pill">${g.progress_pct}%</span>
+              <button type="button" class="btn-del" data-del-goal="${g.id}">Remove</button>
+            </div>`).join("") || `<div class="empty">No goals yet — click “+ New Goal” to add one.</div>`}
+        </div>
+      </section>
     </div>
   `;
 }
@@ -1657,7 +1654,7 @@ function renderFinance() {
           <h2>Transactions</h2>
           <small>${data.finance.length} logged</small>
         </div>
-        <button type="button" class="tin-icon-add ${finAddOpen ? "is-open" : ""}" data-toggle-fin-add title="${finAddOpen ? "Close" : "Log transaction"}" aria-label="Log transaction">${finAddOpen ? "×" : "+"}</button>
+        <button type="button" class="btn" data-toggle-fin-add>${finAddOpen ? "Close" : "+ New Entry"}</button>
       </div>
       ${finAddOpen ? `
         <form class="add-row tin-inline-add" id="finForm">
