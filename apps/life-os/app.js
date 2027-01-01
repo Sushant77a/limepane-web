@@ -177,21 +177,33 @@ function drawImageCover(ctx, img, x, y, w, h) {
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
+function getLaptopResolution() {
+  const sw = Math.max(1280, Math.round((window.screen?.width || 1920) * (window.devicePixelRatio || 1)));
+  const sh = Math.max(720, Math.round((window.screen?.height || 1080) * (window.devicePixelRatio || 1)));
+  // Keep exact laptop aspect ratio, supersample gently if low-DPI so text stays razor sharp
+  const mult = sw < 1920 ? 2 : 1;
+  return { w: sw * mult, h: sh * mult, rawW: sw, rawH: sh };
+}
+
 async function generateVisionWallpaper(preset) {
   const isPhone = preset === "phone";
+  const isLaptop = preset === "laptop";
   const tiles = (state.data.visionTiles || []).filter((t) => Number(t.year) === Number(state.year));
   if (!tiles.length) return;
 
   state.exportMenuOpen = false;
-  state.exportingLabel = isPhone ? "Rendering Phone Lockscreen…" : "Rendering 4K Wallpaper…";
+  state.exportingLabel = isPhone ? "Rendering Phone Lockscreen…" : isLaptop ? "Rendering Exact Laptop Fit…" : "Rendering 4K Wallpaper…";
   render();
 
   try {
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
     const images = await Promise.all(tiles.map((t) => loadImageForCanvas(t.imageUrl)));
 
-    const W = isPhone ? 1170 : 3840;
-    const H = isPhone ? 2532 : 2160;
+    const lap = getLaptopResolution();
+    const W = isPhone ? 1170 : isLaptop ? lap.w : 3840;
+    const H = isPhone ? 2532 : isLaptop ? lap.h : 2160;
+    // Uniform scale factor relative to 4K reference so every aspect ratio (16:9, 16:10, 3:2) fits cleanly with dock/topbar safe margins
+    const u = isPhone ? 1 : Math.min(W / 3840, H / 2160);
     const isDark = document.documentElement.getAttribute("data-lp-theme") === "dark";
 
     const canvas = document.createElement("canvas");
@@ -217,12 +229,12 @@ async function generateVisionWallpaper(preset) {
     ctx.fillRect(0, 0, W, H);
 
     // Subtle studio dot grid
-    const dotStep = isPhone ? 36 : 54;
+    const dotStep = isPhone ? 36 : Math.max(24, Math.round(54 * u));
     ctx.fillStyle = isDark ? "rgba(255,255,255,0.05)" : "rgba(32,35,31,0.06)";
     for (let y = dotStep; y < H; y += dotStep) {
       for (let x = dotStep; x < W; x += dotStep) {
         ctx.beginPath();
-        ctx.arc(x, y, isPhone ? 1.5 : 2.2, 0, Math.PI * 2);
+        ctx.arc(x, y, isPhone ? 1.5 : Math.max(1.2, 2.2 * u), 0, Math.PI * 2);
         ctx.fill();
       }
     }
@@ -232,9 +244,9 @@ async function generateVisionWallpaper(preset) {
     const cardBg = isDark ? "#1c201b" : "#ffffff";
     const mantra = getMantra(state.year) || "Build bold things. Stay strong. Live intentionally.";
 
-    // 2. Editorial Masthead (with lockscreen clock-safe top clearance on phone!)
-    const padX = isPhone ? 64 : 150;
-    const headerY = isPhone ? 540 : 120;
+    // 2. Editorial Masthead (with dock/topbar safe margins on laptop & clock-safe top clearance on phone)
+    const padX = isPhone ? 64 : Math.round(W * 0.06);
+    const headerY = isPhone ? 540 : Math.round(H * 0.075);
 
     if (isPhone) {
       ctx.fillStyle = muted;
@@ -244,29 +256,32 @@ async function generateVisionWallpaper(preset) {
       ctx.font = 'italic 400 50px "Instrument Serif", Georgia, serif';
       drawWrappedText(ctx, `“${mantra}”`, padX, headerY + 58, W - padX * 2, 56, 2);
     } else {
+      const yearFontPx = Math.round(148 * u);
       ctx.fillStyle = ink;
-      ctx.font = 'italic 400 176px "Instrument Serif", Georgia, serif';
-      ctx.fillText(String(state.year), padX, headerY + 130);
+      ctx.font = `italic 400 ${yearFontPx}px "Instrument Serif", Georgia, serif`;
+      ctx.fillText(String(state.year), padX, headerY + Math.round(112 * u));
       const yearW = ctx.measureText(String(state.year)).width;
       ctx.fillStyle = muted;
-      ctx.font = '700 28px "IBM Plex Mono", monospace';
-      ctx.fillText("VISION BOARD", padX + yearW + 42, headerY + 46);
+      ctx.font = `700 ${Math.round(24 * u)}px "IBM Plex Mono", monospace`;
+      ctx.fillText("VISION BOARD", padX + yearW + Math.round(36 * u), headerY + Math.round(42 * u));
       ctx.fillStyle = ink;
-      ctx.font = 'italic 400 54px "Instrument Serif", Georgia, serif';
-      drawWrappedText(ctx, `“${mantra}”`, padX + yearW + 42, headerY + 114, W - padX * 2 - yearW - 60, 62, 1);
+      ctx.font = `italic 400 ${Math.round(48 * u)}px "Instrument Serif", Georgia, serif`;
+      drawWrappedText(ctx, `“${mantra}”`, padX + yearW + Math.round(36 * u), headerY + Math.round(102 * u), W - padX * 2 - yearW - Math.round(52 * u), Math.round(56 * u), 1);
     }
 
-    // 3. Masonry Pinboard Layout
-    const gridTop = isPhone ? 730 : 345;
-    const gridBottom = H - (isPhone ? 105 : 100);
+    // 3. Masonry Pinboard Layout (strictly fitted inside safe viewport box)
+    const gridTop = isPhone ? 730 : headerY + Math.round(165 * u);
+    const gridBottom = H - (isPhone ? 105 : Math.round(H * 0.095));
     const availH = gridBottom - gridTop;
     const cols = isPhone ? 2 : (tiles.length <= 4 ? 2 : tiles.length <= 6 ? 3 : 4);
-    const gap = isPhone ? 30 : 48;
+    const gap = isPhone ? 30 : Math.round(40 * u);
     const colW = (W - padX * 2 - gap * (cols - 1)) / cols;
     const rows = Math.ceil(tiles.length / cols);
-    const cardH = Math.min(isPhone ? 520 : 790, (availH - gap * (rows - 1)) / rows);
+    const cardH = Math.min(isPhone ? 520 : Math.round(740 * u), (availH - gap * (rows - 1)) / rows);
+    const totalGridH = rows * cardH + (rows - 1) * gap;
+    const startY = gridTop + Math.max(0, (availH - totalGridH) / 2);
 
-    const tilts = [-0.011, 0.009, -0.006, 0.012, -0.008, 0.007, -0.01];
+    const tilts = [-0.009, 0.008, -0.005, 0.01, -0.007, 0.006, -0.008];
     const mantraBgLight = {
       career: "#edf4ff", health: "#e7fbf2", wealth: "#fef6e4",
       experiences: "#ffefe6", craft: "#f1fbd8", people: "#f3eeff",
@@ -279,11 +294,15 @@ async function generateVisionWallpaper(preset) {
     tiles.forEach((t, i) => {
       const col = i % cols;
       const row = Math.floor(i / cols);
-      const x = padX + col * (colW + gap);
-      const y = gridTop + row * (cardH + gap);
+      // Center last row if it has fewer cards than cols (looks balanced on 7-pin boards!)
+      const rowCount = row === rows - 1 ? (tiles.length - row * cols) : cols;
+      const rowTotalW = rowCount * colW + (rowCount - 1) * gap;
+      const rowOffsetX = ((W - padX * 2) - rowTotalW) / 2;
+      const x = padX + rowOffsetX + col * (colW + gap);
+      const y = startY + row * (cardH + gap);
       const img = images[i];
       const p = pillarInfo(t.pillar);
-      const r = isPhone ? 24 : 34;
+      const r = isPhone ? 24 : Math.round(28 * u);
 
       ctx.save();
       ctx.translate(x + colW / 2, y + cardH / 2);
@@ -292,8 +311,8 @@ async function generateVisionWallpaper(preset) {
 
       // Soft studio drop shadow
       ctx.shadowColor = isDark ? "rgba(0,0,0,0.55)" : "rgba(24,29,22,0.14)";
-      ctx.shadowBlur = isPhone ? 30 : 54;
-      ctx.shadowOffsetY = isPhone ? 12 : 22;
+      ctx.shadowBlur = isPhone ? 30 : Math.round(44 * u);
+      ctx.shadowOffsetY = isPhone ? 12 : Math.round(18 * u);
 
       roundRectPath(ctx, 0, 0, colW, cardH, r);
       ctx.fillStyle = img ? cardBg : (isDark ? (mantraBgDark[t.pillar] || cardBg) : (mantraBgLight[t.pillar] || cardBg));
@@ -302,65 +321,74 @@ async function generateVisionWallpaper(preset) {
 
       // Subtle card border
       ctx.strokeStyle = isDark ? "rgba(255,255,255,0.10)" : "rgba(32,35,31,0.08)";
-      ctx.lineWidth = isPhone ? 2 : 3;
+      ctx.lineWidth = isPhone ? 2 : Math.max(1.5, 2.5 * u);
       ctx.stroke();
 
       if (img) {
-        const pad = isPhone ? 14 : 22;
-        const captionH = isPhone ? 132 : 196;
+        const pad = isPhone ? 14 : Math.round(18 * u);
+        const captionH = isPhone ? 132 : Math.round(cardH * 0.28);
         const photoW = colW - pad * 2;
         const photoH = cardH - pad * 2 - captionH;
 
         ctx.save();
-        roundRectPath(ctx, pad, pad, photoW, photoH, isPhone ? 16 : 22);
+        roundRectPath(ctx, pad, pad, photoW, photoH, isPhone ? 16 : Math.round(18 * u));
         ctx.clip();
         drawImageCover(ctx, img, pad, pad, photoW, photoH);
         ctx.restore();
 
         // Pillar pill over photo
-        const pillH = isPhone ? 34 : 46;
-        const pillFont = isPhone ? '600 18px "Plus Jakarta Sans", sans-serif' : '600 26px "Plus Jakarta Sans", sans-serif';
+        const pillH = isPhone ? 34 : Math.round(40 * u);
+        const pillFont = isPhone ? '600 18px "Plus Jakarta Sans", sans-serif' : `600 ${Math.round(22 * u)}px "Plus Jakarta Sans", sans-serif`;
         ctx.font = pillFont;
         const pillTxt = p.label;
-        const pillW = ctx.measureText(pillTxt).width + (isPhone ? 44 : 62);
-        roundRectPath(ctx, pad + (isPhone ? 12 : 20), pad + (isPhone ? 12 : 20), pillW, pillH, 999);
+        const pillW = ctx.measureText(pillTxt).width + (isPhone ? 44 : Math.round(54 * u));
+        const pillOff = isPhone ? 12 : Math.round(16 * u);
+        roundRectPath(ctx, pad + pillOff, pad + pillOff, pillW, pillH, 999);
         ctx.fillStyle = "rgba(15,19,15,0.68)";
         ctx.fill();
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(pad + (isPhone ? 28 : 42), pad + (isPhone ? 12 : 20) + pillH / 2, isPhone ? 5 : 7, 0, Math.PI * 2);
+        ctx.arc(pad + pillOff + (isPhone ? 16 : Math.round(20 * u)), pad + pillOff + pillH / 2, isPhone ? 5 : Math.max(4, 6 * u), 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = "#f6f8f3";
-        ctx.fillText(pillTxt, pad + (isPhone ? 40 : 58), pad + (isPhone ? 12 : 20) + pillH / 2 + (isPhone ? 6 : 9));
+        ctx.fillText(pillTxt, pad + pillOff + (isPhone ? 28 : Math.round(34 * u)), pad + pillOff + pillH / 2 + (isPhone ? 6 : Math.round(7 * u)));
 
         // Polaroid caption
-        const capY = pad + photoH + (isPhone ? 42 : 62);
+        const titlePx = isPhone ? 32 : Math.round(42 * u);
+        const titleLH = isPhone ? 36 : Math.round(47 * u);
+        const capY = pad + photoH + (isPhone ? 42 : Math.round(52 * u));
         ctx.fillStyle = ink;
-        ctx.font = isPhone ? '400 32px "Instrument Serif", Georgia, serif' : '400 48px "Instrument Serif", Georgia, serif';
-        const linesUsed = drawWrappedText(ctx, t.title, pad + 6, capY, photoW - 12, isPhone ? 36 : 54, 2);
+        ctx.font = `400 ${titlePx}px "Instrument Serif", Georgia, serif`;
+        const linesUsed = drawWrappedText(ctx, t.title, pad + 6, capY, photoW - 12, titleLH, 2);
         if (t.subtitle) {
+          const subPx = isPhone ? 17 : Math.round(21 * u);
+          const subLH = isPhone ? 22 : Math.round(27 * u);
           ctx.fillStyle = muted;
-          ctx.font = isPhone ? '500 17px "Plus Jakarta Sans", sans-serif' : '500 24px "Plus Jakarta Sans", sans-serif';
-          drawWrappedText(ctx, t.subtitle, pad + 6, capY + linesUsed * (isPhone ? 36 : 54) + (isPhone ? 4 : 8), photoW - 12, isPhone ? 22 : 32, 2);
+          ctx.font = `500 ${subPx}px "Plus Jakarta Sans", sans-serif`;
+          drawWrappedText(ctx, t.subtitle, pad + 6, capY + linesUsed * titleLH + (isPhone ? 4 : Math.round(6 * u)), photoW - 12, subLH, 2);
         }
       } else {
         // Editorial Mantra Pin
-        const pad = isPhone ? 28 : 48;
+        const pad = isPhone ? 28 : Math.round(40 * u);
         ctx.fillStyle = p.color;
         ctx.beginPath();
-        ctx.arc(pad + 6, pad + 8, isPhone ? 6 : 9, 0, Math.PI * 2);
+        ctx.arc(pad + 6, pad + 8, isPhone ? 6 : Math.max(5, 8 * u), 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = muted;
-        ctx.font = isPhone ? '700 18px "IBM Plex Mono", monospace' : '700 26px "IBM Plex Mono", monospace';
-        ctx.fillText(`${p.label.toUpperCase()} · ${t.quarter || "ALL YEAR"}`, pad + (isPhone ? 22 : 30), pad + (isPhone ? 15 : 18));
+        ctx.font = isPhone ? '700 18px "IBM Plex Mono", monospace' : `700 ${Math.round(22 * u)}px "IBM Plex Mono", monospace`;
+        ctx.fillText(`${p.label.toUpperCase()} · ${t.quarter || "ALL YEAR"}`, pad + (isPhone ? 22 : Math.round(26 * u)), pad + (isPhone ? 15 : Math.round(16 * u)));
 
+        const qPx = isPhone ? 44 : Math.round(60 * u);
+        const qLH = isPhone ? 50 : Math.round(66 * u);
         ctx.fillStyle = ink;
-        ctx.font = isPhone ? '400 44px "Instrument Serif", Georgia, serif' : '400 68px "Instrument Serif", Georgia, serif';
-        const linesUsed = drawWrappedText(ctx, t.title, pad, cardH * 0.42, colW - pad * 2, isPhone ? 50 : 76, 3);
+        ctx.font = `400 ${qPx}px "Instrument Serif", Georgia, serif`;
+        const linesUsed = drawWrappedText(ctx, t.title, pad, cardH * 0.42, colW - pad * 2, qLH, 3);
         if (t.subtitle) {
+          const subPx = isPhone ? 20 : Math.round(24 * u);
+          const subLH = isPhone ? 26 : Math.round(32 * u);
           ctx.fillStyle = muted;
-          ctx.font = isPhone ? '500 20px "Plus Jakarta Sans", sans-serif' : '500 28px "Plus Jakarta Sans", sans-serif';
-          drawWrappedText(ctx, t.subtitle, pad, cardH * 0.42 + linesUsed * (isPhone ? 50 : 76) + 16, colW - pad * 2, isPhone ? 26 : 38, 3);
+          ctx.font = `500 ${subPx}px "Plus Jakarta Sans", sans-serif`;
+          drawWrappedText(ctx, t.subtitle, pad, cardH * 0.42 + linesUsed * qLH + Math.round(14 * u), colW - pad * 2, subLH, 3);
         }
       }
 
@@ -373,7 +401,9 @@ async function generateVisionWallpaper(preset) {
     a.href = dataUrl;
     a.download = isPhone
       ? `${state.year}-vision-phone-lockscreen.png`
-      : `${state.year}-vision-desktop-4k.png`;
+      : isLaptop
+        ? `${state.year}-vision-laptop-${W}x${H}.png`
+        : `${state.year}-vision-desktop-4k.png`;
     a.click();
   } catch (err) {
     alert("Could not generate wallpaper: " + (err.message || err));
@@ -512,8 +542,12 @@ function renderVision() {
                   </button>
                   ${state.exportMenuOpen ? `
                     <div class="vb-export-menu" role="menu">
+                      <button type="button" class="vb-export-item" data-export-kind="laptop">
+                        <strong>💻 My Laptop Screen (Exact Fit)</strong>
+                        <small>${getLaptopResolution().rawW} × ${getLaptopResolution().rawH} · Dock &amp; topbar safe margins</small>
+                      </button>
                       <button type="button" class="vb-export-item" data-export-kind="desktop">
-                        <strong>🖥 Desktop Wallpaper (4K)</strong>
+                        <strong>🖥 4K External Monitor (16:9)</strong>
                         <small>3840 × 2160 PNG · Matches Light/Dark mode</small>
                       </button>
                       <button type="button" class="vb-export-item" data-export-kind="phone">
