@@ -73,6 +73,14 @@ public sealed class HubNotesController(IHubNotesService hubNotes, IConfiguration
     public async Task<IActionResult> GetAll(CancellationToken ct) =>
         JsonRes(await hubNotes.GetAllNotesAsync(ct));
 
+    [HttpGet("api/notes/trash")]
+    public async Task<IActionResult> GetTrash(CancellationToken ct) =>
+        JsonRes(await hubNotes.GetTrashNotesAsync(ct));
+
+    [HttpPost("api/notes/folders/delete")]
+    public async Task<IActionResult> SoftDeleteFolder([FromBody] JsonElement body, CancellationToken ct) =>
+        JsonRes(await hubNotes.SoftDeleteFolderAsync(body, ct));
+
     [HttpPut("api/notes/{noteId}")]
     public async Task<IActionResult> Upsert(string noteId, [FromBody] JsonElement body, CancellationToken ct) =>
         JsonRes(await hubNotes.UpsertNoteAsync(noteId, body, ct));
@@ -80,6 +88,10 @@ public sealed class HubNotesController(IHubNotesService hubNotes, IConfiguration
     [HttpDelete("api/notes/{noteId}")]
     public async Task<IActionResult> Delete(string noteId, CancellationToken ct) =>
         JsonRes(await hubNotes.DeleteNoteAsync(noteId, ct));
+
+    [HttpPost("api/notes/{noteId}/restore")]
+    public async Task<IActionResult> Restore(string noteId, CancellationToken ct) =>
+        JsonRes(await hubNotes.RestoreNoteAsync(noteId, ct));
 
     [HttpPost("api/images")]
     public async Task<IActionResult> UploadImage([FromBody] JsonElement body, CancellationToken ct)

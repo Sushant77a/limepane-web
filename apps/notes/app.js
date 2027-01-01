@@ -11,19 +11,21 @@ const root = document.getElementById("notesRoot");
 const userBadge = document.getElementById("userBadge");
 
 let notes = loadNotes();
+let trashNotes = [];
+let showTrash = false;
 let customFolders = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(FOLDERS_KEY) || "null");
-    if (Array.isArray(saved) && saved.length) return saved;
+    if (Array.isArray(saved)) return saved;
   } catch {}
-  return [...NOTE_FOLDERS];
+  return [];
 })();
 let openFolders = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(OPEN_FOLDERS_KEY) || "null");
     if (Array.isArray(saved)) return new Set(saved);
   } catch {}
-  return new Set([...NOTE_FOLDERS]);
+  return new Set();
 })();
 
 let activeNoteId = notes[0]?.id || null;
@@ -188,7 +190,26 @@ function render() {
         <button type="button" class="obs-mini-btn" id="obsCollapseBtn" title="Collapse all folders">⊟</button>
       </div>
       <div class="obs-tree">
-        ${renderFolderNode(tree) || `<p class="obs-empty">No matching notes.</p>`}
+        ${renderFolderNode(tree) || `<p class="obs-empty">No folders or notes yet.</p>`}
+      </div>
+      <div class="obs-trash-bar">
+        <button type="button" class="obs-btn ${showTrash ? "obs-btn--primary" : ""}" id="obsTrashToggleBtn" style="width:100%;justify-content:space-between;">
+          <span>Trash (Soft deleted)</span>
+          <span>${trashNotes.length}</span>
+        </button>
+        ${showTrash ? `
+          <div class="obs-trash-list">
+            ${trashNotes.map((t) => `
+              <div class="obs-trash-row">
+                <div class="obs-trash-row__info">
+                  <strong>${esc(t.title)}</strong>
+                  <small>${esc(t.folder || "Inbox")} · ${esc(t.deletedAt || "")}</small>
+                </div>
+                <button type="button" class="obs-btn" data-restore-note="${esc(t.id)}">Restore</button>
+              </div>
+            `).join("") || `<p class="obs-empty" style="margin:6px 0;">Trash is empty.</p>`}
+          </div>
+        ` : ""}
       </div>
     </aside>
 
@@ -296,37 +317,59 @@ function bind(active) {
       document.getElementById("obsTitleInput")?.select();
     }));
   root.querySelectorAll("[data-del-folder]").forEach((el) =>
-    el.addEventListener("click", (e) => {
+    el.addEventListener("click", async (e) => {
       e.stopPropagation();
       const target = el.dataset.delFolder;
       const prefix = target + "/";
       const affected = notes.filter((n) => n.folder === target || (n.folder || "").startsWith(prefix));
-      const fallback = customFolders.find((f) => f !== target && !f.startsWith(prefix)) || "General";
       if (affected.length > 0) {
-        if (!confirm(`Delete folder "${target}" and move its ${affected.length} note(s) to "${fallback}"?`)) return;
-        affected.forEach((n) => { n.folder = fallback; syncToDb(n, true); });
-        if (!customFolders.includes(fallback)) customFolders.push(fallback);
-        openFolders.add(fallback);
-        saveNotes(notes);
+        if (!confirm(`Delete folder "${target}" and soft-delete its ${affected.length} note(s) to Trash?`)) return;
       }
+      notes = notes.filter((n) => n.folder !== target && !(n.folder || "").startsWith(prefix));
+      if (!notes.some((n) => n.id === activeNoteId)) activeNoteId = notes[0]?.id || null;
       customFolders = customFolders.filter((f) => f !== target && !f.startsWith(prefix));
       for (const f of [...openFolders]) {
         if (f === target || f.startsWith(prefix)) openFolders.delete(f);
       }
       persistFolders();
+      saveNotes(notes);
       render();
+      try {
+        await fetch("/api/notes/folders/delete", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ folder: target }),
+        });
+        await refreshTrash();
+        render();
+      } catch { /* offline */ }
     }));
   root.querySelectorAll("[data-del-note-side]").forEach((el) =>
-    el.addEventListener("click", (e) => {
+    el.addEventListener("click", async (e) => {
       e.stopPropagation();
       const id = el.dataset.delNoteSide;
       const n = notes.find((x) => x.id === id);
-      if (!n || !confirm(`Delete note "${n.title}"?`)) return;
+      if (!n || !confirm(`Move note "${n.title}" to Trash?`)) return;
       notes = notes.filter((x) => x.id !== id);
       if (activeNoteId === id) activeNoteId = notes[0]?.id || null;
       saveNotes(notes);
-      fetch(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
       render();
+      try {
+        await fetch(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" });
+        await refreshTrash();
+        render();
+      } catch { /* offline */ }
+    }));
+  document.getElementById("obsTrashToggleBtn")?.addEventListener("click", async () => {
+    showTrash = !showTrash;
+    if (showTrash) await refreshTrash();
+    render();
+  });
+  root.querySelectorAll("[data-restore-note]").forEach((el) =>
+    el.addEventListener("click", async () => {
+      const id = el.dataset.restoreNote;
+      await fetch(`/api/notes/${encodeURIComponent(id)}/restore`, { method: "POST" });
+      await reloadFromDb();
     }));
   document.getElementById("obsCollapseBtn")?.addEventListener("click", () => {
     if (openFolders.size > 0) openFolders.clear();
@@ -658,13 +701,17 @@ function bind(active) {
   });
 
   document.getElementById("obsDeleteBtn")?.addEventListener("click", () => {
-    if (!active || notes.length <= 1) return;
+    if (!active) return;
+    if (!confirm(`Move note "${active.title}" to Trash?`)) return;
     const id = active.id;
     notes = notes.filter((n) => n.id !== id);
     activeNoteId = notes[0]?.id || null;
     saveNotes(notes);
-    fetch(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => {});
     render();
+    fetch(`/api/notes/${encodeURIComponent(id)}`, { method: "DELETE" })
+      .then(() => refreshTrash())
+      .then(() => render())
+      .catch(() => {});
   });
 }
 
@@ -691,16 +738,37 @@ fetch("/api/auth/refresh", { method: "POST", credentials: "include" })
   })
   .catch(() => {});
 
-fetch("/api/notes")
-  .then((r) => (r.ok ? r.json() : null))
-  .then((rows) => {
-    if (Array.isArray(rows) && rows.length > 0) {
-      notes = rows;
-      if (!notes.some((n) => n.id === activeNoteId)) activeNoteId = notes[0].id;
-      rows.forEach((n) => { if (n.folder) openFolders.add(n.folder); });
-      persistFolders();
-      saveNotes(notes);
-      render();
+async function refreshTrash() {
+  try {
+    const r = await fetch("/api/notes/trash");
+    if (r.ok) {
+      const rows = await r.json();
+      if (Array.isArray(rows)) trashNotes = rows;
     }
-  })
-  .catch(() => setSaveBadge("offline"));
+  } catch { /* ignore */ }
+}
+
+async function reloadFromDb() {
+  try {
+    const [notesRes, trashRes] = await Promise.all([fetch("/api/notes"), fetch("/api/notes/trash")]);
+    if (notesRes.ok) {
+      const rows = await notesRes.json();
+      if (Array.isArray(rows)) {
+        notes = rows;
+        if (!notes.some((n) => n.id === activeNoteId)) activeNoteId = notes[0]?.id || null;
+        rows.forEach((n) => { if (n.folder) openFolders.add(n.folder); });
+        persistFolders();
+        saveNotes(notes);
+      }
+    }
+    if (trashRes.ok) {
+      const trows = await trashRes.json();
+      if (Array.isArray(trows)) trashNotes = trows;
+    }
+    render();
+  } catch {
+    setSaveBadge("offline");
+  }
+}
+
+reloadFromDb();

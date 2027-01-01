@@ -19,7 +19,10 @@ public interface ILifeOsService
 public interface IHubNotesService
 {
     Task<TinResult> GetAllNotesAsync(CancellationToken ct = default);
+    Task<TinResult> GetTrashNotesAsync(CancellationToken ct = default);
     Task<TinResult> UpsertNoteAsync(string noteId, JsonElement body, CancellationToken ct = default);
     Task<TinResult> DeleteNoteAsync(string noteId, CancellationToken ct = default);
+    Task<TinResult> RestoreNoteAsync(string noteId, CancellationToken ct = default);
+    Task<TinResult> SoftDeleteFolderAsync(JsonElement body, CancellationToken ct = default);
     Task<TinResult> UploadImageAsync(JsonElement body, string uploadsDir, CancellationToken ct = default);
 }

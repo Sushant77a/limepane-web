@@ -269,10 +269,21 @@ public sealed class LifeOsRepository(string theSystemConnectionString) : ILifeOs
 
 public sealed class HubNotesRepository(string theSystemConnectionString) : IHubNotesRepository
 {
+    private volatile bool _initialized;
+
+    private async Task EnsureSchemaAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        if (_initialized) return;
+        await using var cmd = new NpgsqlCommand("ALTER TABLE notes ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ;", conn);
+        await cmd.ExecuteNonQueryAsync(ct);
+        _initialized = true;
+    }
+
     public async Task<string> GetAllNotesJsonAsync(CancellationToken ct = default)
     {
         await using var conn = new NpgsqlConnection(theSystemConnectionString);
         await conn.OpenAsync(ct);
+        await EnsureSchemaAsync(conn, ct);
         const string sql = """
         SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text
         FROM (
@@ -282,7 +293,27 @@ public sealed class HubNotesRepository(string theSystemConnectionString) : IHubN
                  tags,
                  to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "updatedAt"
           FROM notes
+          WHERE deleted_at IS NULL
           ORDER BY updated_at DESC
+        ) t;
+        """;
+        await using var cmd = new NpgsqlCommand(sql, conn);
+        return (await cmd.ExecuteScalarAsync(ct))?.ToString() ?? "[]";
+    }
+
+    public async Task<string> GetTrashNotesJsonAsync(CancellationToken ct = default)
+    {
+        await using var conn = new NpgsqlConnection(theSystemConnectionString);
+        await conn.OpenAsync(ct);
+        await EnsureSchemaAsync(conn, ct);
+        const string sql = """
+        SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)::text
+        FROM (
+          SELECT id, title, folder,
+                 to_char(deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "deletedAt"
+          FROM notes
+          WHERE deleted_at IS NOT NULL
+          ORDER BY deleted_at DESC
         ) t;
         """;
         await using var cmd = new NpgsqlCommand(sql, conn);
@@ -293,13 +324,14 @@ public sealed class HubNotesRepository(string theSystemConnectionString) : IHubN
     {
         await using var conn = new NpgsqlConnection(theSystemConnectionString);
         await conn.OpenAsync(ct);
+        await EnsureSchemaAsync(conn, ct);
         await using var cmd = new NpgsqlCommand("""
-            INSERT INTO notes (id, title, folder, content_md, content_html, tags, updated_at)
-            VALUES (@id, @title, @folder, @md, @html, @tags::jsonb, NOW())
+            INSERT INTO notes (id, title, folder, content_md, content_html, tags, updated_at, deleted_at)
+            VALUES (@id, @title, @folder, @md, @html, @tags::jsonb, NOW(), NULL)
             ON CONFLICT (id) DO UPDATE SET
               title = EXCLUDED.title, folder = EXCLUDED.folder,
               content_md = EXCLUDED.content_md, content_html = EXCLUDED.content_html,
-              tags = EXCLUDED.tags, updated_at = NOW();
+              tags = EXCLUDED.tags, updated_at = NOW(), deleted_at = NULL;
             """, conn);
         cmd.Parameters.AddWithValue("id", id);
         cmd.Parameters.AddWithValue("title", title);
@@ -314,9 +346,36 @@ public sealed class HubNotesRepository(string theSystemConnectionString) : IHubN
     {
         await using var conn = new NpgsqlConnection(theSystemConnectionString);
         await conn.OpenAsync(ct);
-        await using var cmd = new NpgsqlCommand("DELETE FROM notes WHERE id = @id;", conn);
+        await EnsureSchemaAsync(conn, ct);
+        await using var cmd = new NpgsqlCommand("UPDATE notes SET deleted_at = NOW(), updated_at = NOW() WHERE id = @id AND deleted_at IS NULL;", conn);
         cmd.Parameters.AddWithValue("id", id);
         await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task RestoreNoteAsync(string id, CancellationToken ct = default)
+    {
+        await using var conn = new NpgsqlConnection(theSystemConnectionString);
+        await conn.OpenAsync(ct);
+        await EnsureSchemaAsync(conn, ct);
+        await using var cmd = new NpgsqlCommand("UPDATE notes SET deleted_at = NULL, updated_at = NOW() WHERE id = @id;", conn);
+        cmd.Parameters.AddWithValue("id", id);
+        await cmd.ExecuteNonQueryAsync(ct);
+    }
+
+    public async Task<int> SoftDeleteFolderAsync(string folderPath, CancellationToken ct = default)
+    {
+        await using var conn = new NpgsqlConnection(theSystemConnectionString);
+        await conn.OpenAsync(ct);
+        await EnsureSchemaAsync(conn, ct);
+        await using var cmd = new NpgsqlCommand("""
+            UPDATE notes
+            SET deleted_at = NOW(), updated_at = NOW()
+            WHERE deleted_at IS NULL
+              AND (folder = @folder OR folder LIKE @prefix);
+            """, conn);
+        cmd.Parameters.AddWithValue("folder", folderPath);
+        cmd.Parameters.AddWithValue("prefix", folderPath + "/%");
+        return await cmd.ExecuteNonQueryAsync(ct);
     }
 
     public async Task InsertImageRecordAsync(string id, string? noteId, string fileName, string storedName, string urlPath, string mimeType, int sizeBytes, CancellationToken ct = default)

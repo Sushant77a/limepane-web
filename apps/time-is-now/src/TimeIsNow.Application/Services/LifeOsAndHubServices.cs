@@ -229,6 +229,9 @@ public sealed partial class HubNotesService(IHubNotesRepository repo) : IHubNote
     public async Task<TinResult> GetAllNotesAsync(CancellationToken ct = default) =>
         new(200, await repo.GetAllNotesJsonAsync(ct));
 
+    public async Task<TinResult> GetTrashNotesAsync(CancellationToken ct = default) =>
+        new(200, await repo.GetTrashNotesJsonAsync(ct));
+
     public async Task<TinResult> UpsertNoteAsync(string noteId, JsonElement body, CancellationToken ct = default)
     {
         if (!NoteIdRegex().IsMatch(noteId)) return Bad("Invalid note id");
@@ -248,7 +251,22 @@ public sealed partial class HubNotesService(IHubNotesRepository repo) : IHubNote
     {
         if (!NoteIdRegex().IsMatch(noteId)) return Bad("Invalid note id");
         await repo.DeleteNoteAsync(noteId, ct);
-        return new TinResult(200, "{\"ok\":true}");
+        return new TinResult(200, "{\"ok\":true,\"softDeleted\":true}");
+    }
+
+    public async Task<TinResult> RestoreNoteAsync(string noteId, CancellationToken ct = default)
+    {
+        if (!NoteIdRegex().IsMatch(noteId)) return Bad("Invalid note id");
+        await repo.RestoreNoteAsync(noteId, ct);
+        return new TinResult(200, "{\"ok\":true,\"restored\":true}");
+    }
+
+    public async Task<TinResult> SoftDeleteFolderAsync(JsonElement body, CancellationToken ct = default)
+    {
+        var folder = Str(body, "folder").Trim();
+        if (string.IsNullOrEmpty(folder)) return Bad("Folder path is required");
+        var count = await repo.SoftDeleteFolderAsync(folder, ct);
+        return new TinResult(200, JsonSerializer.Serialize(new { ok = true, softDeleted = true, affected = count }));
     }
 
     public async Task<TinResult> UploadImageAsync(JsonElement body, string uploadsDir, CancellationToken ct = default)

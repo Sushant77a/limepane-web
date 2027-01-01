@@ -582,3 +582,43 @@ body {
   .n-shell { height: auto; }
   .obsidian-wrap { grid-template-columns: 1fr; }
 }
+
+.obs-trash-bar {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--lp-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.obs-trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.obs-trash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--lp-surface-2);
+  font-size: 12.5px;
+}
+.obs-trash-row__info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.obs-trash-row__info strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.obs-trash-row__info small {
+  color: var(--lp-muted);
+  font-size: 11px;
+}

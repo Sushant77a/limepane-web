@@ -115,12 +115,12 @@ See also: [[BST Search & Insert]], [[How to Study Here]].`,
 export function loadNotes() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
+    if (raw !== null) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
-  } catch { /* fallback to starter notes */ }
-  return STARTER_NOTES.map((n) => ({ ...n }));
+  } catch { /* fallback to empty */ }
+  return [];
 }
 
 export function saveNotes(notes) {
