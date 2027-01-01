@@ -237,13 +237,15 @@ public sealed partial class HubNotesService(IHubNotesRepository repo) : IHubNote
         if (!NoteIdRegex().IsMatch(noteId)) return Bad("Invalid note id");
         var title = Str(body, "title", "Untitled");
         var folder = Str(body, "folder", "Inbox");
+        var vault = Str(body, "vault", "Personal").Trim();
+        if (string.IsNullOrEmpty(vault)) vault = "Personal";
         var content = Str(body, "content", "");
         var html = Str(body, "html", "");
         var tagsJson = "[]";
         if (body.ValueKind == JsonValueKind.Object && body.TryGetProperty("tags", out var tp) && tp.ValueKind == JsonValueKind.Array)
             tagsJson = tp.GetRawText();
 
-        await repo.UpsertNoteAsync(noteId, title, folder, content, html, tagsJson, ct);
+        await repo.UpsertNoteAsync(noteId, title, folder, vault, content, html, tagsJson, ct);
         return new TinResult(200, JsonSerializer.Serialize(new { ok = true, id = noteId }));
     }
 
@@ -265,7 +267,8 @@ public sealed partial class HubNotesService(IHubNotesRepository repo) : IHubNote
     {
         var folder = Str(body, "folder").Trim();
         if (string.IsNullOrEmpty(folder)) return Bad("Folder path is required");
-        var count = await repo.SoftDeleteFolderAsync(folder, ct);
+        var vault = Str(body, "vault").Trim();
+        var count = await repo.SoftDeleteFolderAsync(folder, string.IsNullOrEmpty(vault) ? null : vault, ct);
         return new TinResult(200, JsonSerializer.Serialize(new { ok = true, softDeleted = true, affected = count }));
     }
 

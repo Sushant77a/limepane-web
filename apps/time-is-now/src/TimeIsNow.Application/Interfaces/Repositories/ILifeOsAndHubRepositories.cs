@@ -21,9 +21,9 @@ public interface IHubNotesRepository
 {
     Task<string> GetAllNotesJsonAsync(CancellationToken ct = default);
     Task<string> GetTrashNotesJsonAsync(CancellationToken ct = default);
-    Task UpsertNoteAsync(string id, string title, string folder, string contentMd, string contentHtml, string tagsJson, CancellationToken ct = default);
+    Task UpsertNoteAsync(string id, string title, string folder, string vault, string contentMd, string contentHtml, string tagsJson, CancellationToken ct = default);
     Task DeleteNoteAsync(string id, CancellationToken ct = default);
     Task RestoreNoteAsync(string id, CancellationToken ct = default);
-    Task<int> SoftDeleteFolderAsync(string folderPath, CancellationToken ct = default);
+    Task<int> SoftDeleteFolderAsync(string folderPath, string? vault = null, CancellationToken ct = default);
     Task InsertImageRecordAsync(string id, string? noteId, string fileName, string storedName, string urlPath, string mimeType, int sizeBytes, CancellationToken ct = default);
 }

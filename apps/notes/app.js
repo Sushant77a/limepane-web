@@ -5,21 +5,64 @@ import {
 } from "./notes.js";
 
 const FOLDERS_KEY = "limepane_note_folders";
+const VAULTS_KEY = "limepane_note_vaults";
+const ACTIVE_VAULT_KEY = "limepane_active_vault";
+const VAULT_FOLDERS_KEY = "limepane_vault_folders_map";
 const OPEN_FOLDERS_KEY = "limepane_open_folders";
 
 const root = document.getElementById("notesRoot");
 const userBadge = document.getElementById("userBadge");
 
-let notes = loadNotes();
+let notes = loadNotes().map((n) => ({ ...n, vault: n.vault || "Personal" }));
 let trashNotes = [];
 let showTrash = false;
-let customFolders = (() => {
+
+let vaults = (() => {
   try {
-    const saved = JSON.parse(localStorage.getItem(FOLDERS_KEY) || "null");
-    if (Array.isArray(saved)) return saved;
+    const saved = JSON.parse(localStorage.getItem(VAULTS_KEY) || "null");
+    if (Array.isArray(saved) && saved.length) return saved;
   } catch {}
-  return [];
+  return ["Personal"];
 })();
+
+let activeVault = (() => {
+  try {
+    const v = localStorage.getItem(ACTIVE_VAULT_KEY);
+    if (v && vaults.includes(v)) return v;
+  } catch {}
+  return vaults[0] || "Personal";
+})();
+
+let vaultFoldersMap = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(VAULT_FOLDERS_KEY) || "null");
+    if (saved && typeof saved === "object" && !Array.isArray(saved)) return saved;
+  } catch {}
+  // Migrate any legacy flat folders into Personal vault
+  try {
+    const legacy = JSON.parse(localStorage.getItem(FOLDERS_KEY) || "null");
+    if (Array.isArray(legacy)) return { Personal: legacy };
+  } catch {}
+  return { Personal: [] };
+})();
+
+function getVaultFolders(v = activeVault) {
+  if (!Array.isArray(vaultFoldersMap[v])) vaultFoldersMap[v] = [];
+  return vaultFoldersMap[v];
+}
+
+function setVaultFolders(list, v = activeVault) {
+  vaultFoldersMap[v] = list;
+}
+
+function vaultNotes(v = activeVault) {
+  return notes.filter((n) => (n.vault || "Personal") === v);
+}
+
+function vaultTrash(v = activeVault) {
+  return trashNotes.filter((t) => (t.vault || "Personal") === v);
+}
+
 let openFolders = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(OPEN_FOLDERS_KEY) || "null");
@@ -28,14 +71,16 @@ let openFolders = (() => {
   return new Set();
 })();
 
-let activeNoteId = notes[0]?.id || null;
+let activeNoteId = vaultNotes()[0]?.id || null;
 let noteMode = "write";
 let noteFilter = "";
 let saveStatus = "saved"; // saved | saving | offline
 let dbSaveTimer = null;
 
 function persistFolders() {
-  localStorage.setItem(FOLDERS_KEY, JSON.stringify(customFolders));
+  localStorage.setItem(VAULTS_KEY, JSON.stringify(vaults));
+  localStorage.setItem(ACTIVE_VAULT_KEY, activeVault);
+  localStorage.setItem(VAULT_FOLDERS_KEY, JSON.stringify(vaultFoldersMap));
   localStorage.setItem(OPEN_FOLDERS_KEY, JSON.stringify([...openFolders]));
 }
 
@@ -105,6 +150,7 @@ function renderFolderNode(node, depth = 0) {
           </button>
           <span class="obs-folder__right">
             <span class="obs-folder__count">${child.count}</span>
+            <button type="button" class="obs-folder__add" data-add-subfolder="${esc(child.path)}" title="New subfolder inside ${esc(child.path)}">📁+</button>
             <button type="button" class="obs-folder__add" data-add-in-folder="${esc(child.path)}" title="New note in ${esc(child.path)}">+</button>
             <button type="button" class="obs-folder__del" data-del-folder="${esc(child.path)}" title="Delete folder ${esc(child.path)}">×</button>
           </span>
@@ -159,47 +205,57 @@ function placeCaretInside(el) {
 }
 
 function allFolderChoices() {
-  const set = new Set([...customFolders, ...notes.map((n) => n.folder || "Inbox")]);
+  const vNotes = vaultNotes();
+  const set = new Set([...getVaultFolders(), ...vNotes.map((n) => n.folder || "Inbox")]);
   return [...set].sort((a, b) => a.localeCompare(b));
 }
 
 function render() {
-  const active = notes.find((n) => n.id === activeNoteId) || notes[0];
-  if (active) activeNoteId = active.id;
+  const vNotes = vaultNotes();
+  const vTrash = vaultTrash();
+  const active = vNotes.find((n) => n.id === activeNoteId) || vNotes[0];
+  activeNoteId = active ? active.id : null;
 
   const q = noteFilter.trim().toLowerCase();
-  const visible = notes.filter((n) =>
+  const visible = vNotes.filter((n) =>
     !q || n.title.toLowerCase().includes(q) || (n.content || "").toLowerCase().includes(q) || (n.folder || "").toLowerCase().includes(q)
   );
-  const tree = buildFolderTree(q ? [] : customFolders, visible);
-  const backlinks = active ? computeBacklinks(notes, active.title) : [];
+  const tree = buildFolderTree(q ? [] : getVaultFolders(), visible);
+  const backlinks = active ? computeBacklinks(vNotes, active.title) : [];
   const outgoing = active ? extractWikiLinks(active.content) : [];
   const folderOptions = allFolderChoices();
 
   root.innerHTML = `
     <aside class="obs-sidebar">
+      <div class="obs-vault-bar">
+        <select class="obs-vault-select" id="obsVaultSelect" aria-label="Active vault">
+          ${vaults.map((v) => `<option value="${esc(v)}" ${v === activeVault ? "selected" : ""}>${esc(v)}</option>`).join("")}
+        </select>
+        <button type="button" class="obs-btn" id="obsNewVaultBtn" title="Create a separate vault">+ Vault</button>
+        ${vaults.length > 1 ? `<button type="button" class="obs-mini-btn" id="obsDelVaultBtn" title="Remove vault ${esc(activeVault)}">×</button>` : ""}
+      </div>
       <div class="obs-side__head">
-        <strong>Vault <span class="obs-vault-count">${notes.length}</span></strong>
+        <strong>${esc(activeVault)} <span class="obs-vault-count">${vNotes.length}</span></strong>
         <div class="obs-side__actions">
           <button type="button" class="obs-btn" id="obsNewFolderBtn" title="Create folder (supports nested paths like DSA/Trees)">+ Folder</button>
           <button type="button" class="obs-btn obs-btn--primary" id="obsNewBtn">+ Note</button>
         </div>
       </div>
       <div class="obs-filter-row">
-        <input type="text" class="obs-search" id="obsFilterInput" placeholder="Search notes, #tags…" value="${esc(noteFilter)}" />
+        <input type="text" class="obs-search" id="obsFilterInput" placeholder="Search in ${esc(activeVault)}…" value="${esc(noteFilter)}" />
         <button type="button" class="obs-mini-btn" id="obsCollapseBtn" title="Collapse all folders">⊟</button>
       </div>
       <div class="obs-tree">
-        ${renderFolderNode(tree) || `<p class="obs-empty">No folders or notes yet.</p>`}
+        ${renderFolderNode(tree) || `<p class="obs-empty">No folders or notes in ${esc(activeVault)} yet.</p>`}
       </div>
       <div class="obs-trash-bar">
         <button type="button" class="obs-btn ${showTrash ? "obs-btn--primary" : ""}" id="obsTrashToggleBtn" style="width:100%;justify-content:space-between;">
           <span>Trash (Soft deleted)</span>
-          <span>${trashNotes.length}</span>
+          <span>${vTrash.length}</span>
         </button>
         ${showTrash ? `
           <div class="obs-trash-list">
-            ${trashNotes.map((t) => `
+            ${vTrash.map((t) => `
               <div class="obs-trash-row">
                 <div class="obs-trash-row__info">
                   <strong>${esc(t.title)}</strong>
@@ -306,12 +362,73 @@ function bind(active) {
       persistFolders();
       render();
     }));
+  document.getElementById("obsVaultSelect")?.addEventListener("change", (e) => {
+    activeVault = e.target.value;
+    activeNoteId = vaultNotes()[0]?.id || null;
+    noteFilter = "";
+    persistFolders();
+    render();
+  });
+
+  document.getElementById("obsNewVaultBtn")?.addEventListener("click", () => {
+    const name = prompt("New vault name (e.g. Work, System Design, Business, Books):", "");
+    const clean = String(name || "").trim();
+    if (!clean) return;
+    if (!vaults.includes(clean)) vaults.push(clean);
+    activeVault = clean;
+    getVaultFolders(clean);
+    activeNoteId = vaultNotes(clean)[0]?.id || null;
+    persistFolders();
+    render();
+  });
+
+  document.getElementById("obsDelVaultBtn")?.addEventListener("click", async () => {
+    if (vaults.length <= 1) return;
+    const vNotes = vaultNotes();
+    const msg = vNotes.length > 0
+      ? `Delete vault "${activeVault}" and soft-delete its ${vNotes.length} note(s) to Trash?`
+      : `Remove empty vault "${activeVault}"?`;
+    if (!confirm(msg)) return;
+    const targetVault = activeVault;
+    const toDelete = vaultNotes(targetVault);
+    notes = notes.filter((n) => (n.vault || "Personal") !== targetVault);
+    vaults = vaults.filter((v) => v !== targetVault);
+    delete vaultFoldersMap[targetVault];
+    activeVault = vaults[0] || "Personal";
+    activeNoteId = vaultNotes()[0]?.id || null;
+    persistFolders();
+    saveNotes(notes);
+    render();
+    for (const n of toDelete) {
+      fetch(`/api/notes/${encodeURIComponent(n.id)}`, { method: "DELETE" }).catch(() => {});
+    }
+    await refreshTrash();
+    render();
+  });
+
+  root.querySelectorAll("[data-add-subfolder]").forEach((el) =>
+    el.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const parent = el.dataset.addSubfolder;
+      const sub = prompt(`New subfolder inside "${parent}":`, "");
+      if (!sub) return;
+      const cleanSub = sub.split("/").map((p) => p.trim()).filter(Boolean).join("/");
+      if (!cleanSub) return;
+      const fullPath = `${parent}/${cleanSub}`;
+      const list = getVaultFolders();
+      if (!list.includes(fullPath)) list.push(fullPath);
+      openFolders.add(parent);
+      openFolders.add(fullPath);
+      persistFolders();
+      render();
+    }));
+
   root.querySelectorAll("[data-add-in-folder]").forEach((el) =>
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       const folder = el.dataset.addInFolder;
       const id = "note-" + Date.now();
-      const n = { id, title: `Untitled ${notes.length + 1}`, folder, tags: [], updatedAt: new Date().toISOString().slice(0, 10), content: "", html: "<p><br></p>" };
+      const n = { id, title: `Untitled ${vaultNotes().length + 1}`, folder, vault: activeVault, tags: [], updatedAt: new Date().toISOString().slice(0, 10), content: "", html: "<p><br></p>" };
       notes.unshift(n); activeNoteId = id; openFolders.add(folder); persistFolders();
       saveNotes(notes); syncToDb(n, true); render();
       document.getElementById("obsTitleInput")?.select();
@@ -321,13 +438,13 @@ function bind(active) {
       e.stopPropagation();
       const target = el.dataset.delFolder;
       const prefix = target + "/";
-      const affected = notes.filter((n) => n.folder === target || (n.folder || "").startsWith(prefix));
+      const affected = vaultNotes().filter((n) => n.folder === target || (n.folder || "").startsWith(prefix));
       if (affected.length > 0) {
         if (!confirm(`Delete folder "${target}" and soft-delete its ${affected.length} note(s) to Trash?`)) return;
       }
-      notes = notes.filter((n) => n.folder !== target && !(n.folder || "").startsWith(prefix));
-      if (!notes.some((n) => n.id === activeNoteId)) activeNoteId = notes[0]?.id || null;
-      customFolders = customFolders.filter((f) => f !== target && !f.startsWith(prefix));
+      notes = notes.filter((n) => (n.vault || "Personal") !== activeVault || (n.folder !== target && !(n.folder || "").startsWith(prefix)));
+      if (!vaultNotes().some((n) => n.id === activeNoteId)) activeNoteId = vaultNotes()[0]?.id || null;
+      setVaultFolders(getVaultFolders().filter((f) => f !== target && !f.startsWith(prefix)));
       for (const f of [...openFolders]) {
         if (f === target || f.startsWith(prefix)) openFolders.delete(f);
       }
@@ -338,7 +455,7 @@ function bind(active) {
         await fetch("/api/notes/folders/delete", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ folder: target }),
+          body: JSON.stringify({ folder: target, vault: activeVault }),
         });
         await refreshTrash();
         render();
@@ -378,11 +495,12 @@ function bind(active) {
     render();
   });
   document.getElementById("obsNewFolderBtn")?.addEventListener("click", () => {
-    const name = prompt("New folder path (nested allowed, e.g. System Design/Scaling):", "DSA/Trees");
+    const name = prompt("New folder path (nested allowed, e.g. System Design/Scaling):", "");
     if (!name) return;
     const clean = name.split("/").map((p) => p.trim()).filter(Boolean).join("/");
     if (!clean) return;
-    if (!customFolders.includes(clean)) customFolders.push(clean);
+    const list = getVaultFolders();
+    if (!list.includes(clean)) list.push(clean);
     openFolders.add(clean);
     const parts = clean.split("/");
     for (let i = 1; i < parts.length; i++) openFolders.add(parts.slice(0, i).join("/"));
@@ -404,10 +522,10 @@ function bind(active) {
   root.querySelectorAll("[data-wiki]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const name = btn.dataset.wiki;
-      const hit = notes.find((n) => n.title.toLowerCase() === name.toLowerCase());
+      const hit = vaultNotes().find((n) => n.title.toLowerCase() === name.toLowerCase());
       if (hit) { activeNoteId = hit.id; render(); return; }
       const id = "note-" + Date.now();
-      const n = { id, title: name, folder: "Inbox", tags: [], updatedAt: new Date().toISOString().slice(0, 10), content: "", html: "<p><br></p>" };
+      const n = { id, title: name, folder: "Inbox", vault: activeVault, tags: [], updatedAt: new Date().toISOString().slice(0, 10), content: "", html: "<p><br></p>" };
       notes.unshift(n); activeNoteId = id; openFolders.add("Inbox"); persistFolders();
       saveNotes(notes); syncToDb(n, true); render();
     }));
@@ -422,8 +540,8 @@ function bind(active) {
 
   document.getElementById("obsNewBtn")?.addEventListener("click", () => {
     const id = "note-" + Date.now();
-    const folder = active?.folder || "Inbox";
-    const n = { id, title: `Untitled ${notes.length + 1}`, folder, tags: [], updatedAt: new Date().toISOString().slice(0, 10), content: "", html: "<p><br></p>" };
+    const folder = active?.folder || getVaultFolders()[0] || "Inbox";
+    const n = { id, title: `Untitled ${vaultNotes().length + 1}`, folder, vault: activeVault, tags: [], updatedAt: new Date().toISOString().slice(0, 10), content: "", html: "<p><br></p>" };
     notes.unshift(n); activeNoteId = id; openFolders.add(folder); persistFolders();
     saveNotes(notes); syncToDb(n, true); render();
     document.getElementById("obsTitleInput")?.select();
@@ -754,9 +872,12 @@ async function reloadFromDb() {
     if (notesRes.ok) {
       const rows = await notesRes.json();
       if (Array.isArray(rows)) {
-        notes = rows;
-        if (!notes.some((n) => n.id === activeNoteId)) activeNoteId = notes[0]?.id || null;
-        rows.forEach((n) => { if (n.folder) openFolders.add(n.folder); });
+        notes = rows.map((n) => ({ ...n, vault: n.vault || "Personal" }));
+        for (const n of notes) {
+          if (!vaults.includes(n.vault)) vaults.push(n.vault);
+          if (n.folder) openFolders.add(n.folder);
+        }
+        if (!vaultNotes().some((n) => n.id === activeNoteId)) activeNoteId = vaultNotes()[0]?.id || null;
         persistFolders();
         saveNotes(notes);
       }
