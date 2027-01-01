@@ -11,6 +11,15 @@ const PILLARS = [
   { id: "people", label: "People", color: "#8b5cf6" },
 ];
 
+const CURATED_COVERS = [
+  { label: "Alpine Peak", url: "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=900&q=80" },
+  { label: "Minimal Desk", url: "https://images.unsplash.com/photo-1498050108023-c5249f4df085?auto=format&fit=crop&w=900&q=80" },
+  { label: "Athletic Run", url: "https://images.unsplash.com/photo-1517836357463-d25dfeac3438?auto=format&fit=crop&w=900&q=80" },
+  { label: "Tokyo Night", url: "https://images.unsplash.com/photo-1540959733332-eab4deabeeaf?auto=format&fit=crop&w=900&q=80" },
+  { label: "Ocean Calm", url: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=80" },
+  { label: "Architecture", url: "https://images.unsplash.com/photo-1600585154340-be6161a56a0c?auto=format&fit=crop&w=900&q=80" },
+];
+
 const STATUS_META = {
   dreaming: { label: "Dreaming", next: "in_motion" },
   in_motion: { label: "In Motion", next: "achieved" },
@@ -26,6 +35,7 @@ const SWOT_QUADS = [
 
 const appMain = document.getElementById("appMain");
 const heroTitle = document.getElementById("heroTitle");
+const lifeHero = document.getElementById("lifeHero");
 const navTabs = document.getElementById("navTabs");
 const savePill = document.getElementById("savePill");
 const exportBtn = document.getElementById("exportBtn");
@@ -43,6 +53,20 @@ const state = {
   quarter: "2027-Q1",
   data: { visionTiles: [], swot: {}, reflections: {} },
 };
+
+function getMantra(year) {
+  try {
+    return localStorage.getItem(`lifeos_mantra_${year}`) || "";
+  } catch {
+    return "";
+  }
+}
+
+function saveMantra(year, val) {
+  try {
+    localStorage.setItem(`lifeos_mantra_${year}`, val.trim());
+  } catch { /* ignore */ }
+}
 
 function setSaving(msg, saving = false) {
   savePill.textContent = msg;
@@ -77,6 +101,9 @@ function pillarInfo(id) {
 }
 
 function syncHeroTitle() {
+  if (lifeHero) {
+    lifeHero.style.display = state.view === "vision" ? "none" : "";
+  }
   if (!heroTitle) return;
   heroTitle.textContent = state.view === "review" ? "Personal Review" : `${state.year} Vision Board`;
 }
@@ -91,7 +118,7 @@ function setVisionMode(on) {
   render();
 }
 
-// ── RENDER: VISION BOARD ──────────────────────────────────────────────────────
+// ── RENDER: EDITORIAL VISION BOARD ────────────────────────────────────────────
 function renderVision() {
   const allTiles = (state.data.visionTiles || []).filter((t) => Number(t.year) === Number(state.year));
   const filtered = state.pillarFilter === "all"
@@ -101,184 +128,270 @@ function renderVision() {
   const editing = state.editingId ? allTiles.find((t) => t.id === state.editingId) || null : null;
   const imgPreview = state.draftImageUrl !== "" ? state.draftImageUrl : (editing?.imageUrl || "");
   const achievedCount = allTiles.filter((t) => t.status === "achieved").length;
-  const motionCount = allTiles.filter((t) => t.status === "in_motion").length;
   const totalDone = allTiles.reduce((sum, t) => sum + Number(t.doneCount || 0), 0);
+  const mantra = getMantra(state.year);
+
+  const modalHtml = state.formOpen ? `
+    <div class="vb-modal-backdrop" id="vbModalBackdrop">
+      <section class="vb-modal" role="dialog" aria-modal="true" aria-label="${editing ? "Edit vision pin" : "Pin to Vision Board"}">
+        <div class="vb-modal__head">
+          <div>
+            <h2>${editing ? `Edit ${state.year} Pin` : `Pin to ${state.year} Vision Board`}</h2>
+            <p>Add a photo for a gallery card, or leave blank for an editorial mantra card.</p>
+          </div>
+          <button type="button" class="vision-btn-ghost" id="cancelVisionFormBtn">✕</button>
+        </div>
+
+        <form id="visionForm" class="vision-form">
+          <div class="vision-form__row">
+            <input class="input grow" name="title" placeholder="What are you calling in? e.g. Solo trip to Japan, Run a half marathon…" value="${esc(editing?.title || "")}" required />
+          </div>
+          <div class="vision-form__row">
+            <input class="input grow" name="subtitle" placeholder="Why it matters / identity note (optional)…" value="${esc(editing?.subtitle || "")}" />
+          </div>
+          <div class="vision-form__row">
+            <select class="select" name="pillar" aria-label="Life pillar">
+              ${PILLARS.map((p) => `<option value="${p.id}" ${(editing?.pillar || "experiences") === p.id ? "selected" : ""}>${p.label}</option>`).join("")}
+            </select>
+            <select class="select" name="quarter" aria-label="Target quarter">
+              ${VISION_QUARTERS.map((q) => `<option value="${q}" ${(editing?.quarter || "All Year") === q ? "selected" : ""}>${q}</option>`).join("")}
+            </select>
+            <select class="select" name="status" aria-label="Status">
+              <option value="dreaming" ${(editing?.status || "dreaming") === "dreaming" ? "selected" : ""}>Dreaming</option>
+              <option value="in_motion" ${editing?.status === "in_motion" ? "selected" : ""}>In Motion</option>
+              <option value="achieved" ${editing?.status === "achieved" ? "selected" : ""}>Achieved ✓</option>
+            </select>
+            <label class="vision-feat-check">
+              <input type="checkbox" name="featured" ${editing?.featured ? "checked" : ""} />
+              <span>★ Tall Hero Pin</span>
+            </label>
+          </div>
+
+          <div class="vb-media-box">
+            <div class="vision-form__row">
+              <input class="input grow" name="imageUrl" id="visionImageUrl" type="text" inputmode="url" placeholder="Paste image URL or upload your own photo →" value="${esc(imgPreview)}" />
+              <label class="vision-btn-ghost vision-upload-btn" for="visionFileInput">${state.uploading ? "Uploading…" : "↑ Upload"}</label>
+              <input type="file" id="visionFileInput" accept="image/*" hidden />
+            </div>
+
+            <div class="vb-presets">
+              <span class="vb-presets__label">Quick mood covers:</span>
+              <div class="vb-presets__row">
+                ${CURATED_COVERS.map((c) => `
+                  <button type="button" class="vb-preset-thumb ${imgPreview === c.url ? "is-picked" : ""}" data-pick-cover="${esc(c.url)}" title="${esc(c.label)}">
+                    <img src="${esc(c.url)}" alt="${esc(c.label)}" loading="lazy" />
+                    <span>${esc(c.label)}</span>
+                  </button>
+                `).join("")}
+              </div>
+            </div>
+
+            ${imgPreview ? `
+              <div class="vision-preview">
+                <img src="${esc(imgPreview)}" alt="Cover preview" />
+                <button type="button" class="vision-act-btn" id="clearVisionImgBtn">Remove photo (use Mantra card)</button>
+              </div>
+            ` : ""}
+          </div>
+
+          <div class="vb-modal__foot">
+            <button type="button" class="vision-btn-ghost" id="cancelVisionFormBtn2">Cancel</button>
+            <button type="submit" class="vision-btn-primary">${editing ? "Save Pin" : "Pin to Board"}</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  ` : "";
 
   appMain.innerHTML = `
-    <div class="stack vision-shell">
-      ${state.visionMode ? `
-        <div class="vision-poster-bar">
-          <div>
-            <span class="vision-poster-year">${state.year}</span>
-            <span class="vision-poster-sub">Long-term Vision · ${allTiles.length} ${allTiles.length === 1 ? "tile" : "tiles"}</span>
-          </div>
-          <button type="button" class="lp-ghost-btn" id="exitVisionModeBtn">Exit Vision Mode (Esc)</button>
-        </div>
-      ` : `
-        <div class="vision-topbar">
-          <div class="vision-topbar__left">
-            <div class="pill-group" role="tablist" aria-label="Vision year">
-              ${YEARS.map((y) => `<button type="button" class="chip ${state.year === y ? "is-active" : ""}" data-year="${y}">${y}</button>`).join("")}
-            </div>
-            <div class="vision-stats">
-              <span><strong>${allTiles.length}</strong> ${allTiles.length === 1 ? "tile" : "tiles"}</span>
-              ${totalDone ? `<span>· <strong>${totalDone}×</strong> done</span>` : ""}
-              ${motionCount ? `<span>· <strong>${motionCount}</strong> in motion</span>` : ""}
-              ${achievedCount ? `<span>· <strong>${achievedCount}</strong> achieved</span>` : ""}
-            </div>
-          </div>
-          <div class="vision-topbar__right">
-            ${allTiles.length > 0 ? `<button type="button" class="vision-btn-ghost" id="enterVisionModeBtn" title="Clean full-screen poster view">✦ Vision Mode</button>` : ""}
-            <button type="button" class="vision-btn-primary" id="toggleVisionFormBtn">${state.formOpen ? "✕ Close" : "+ Add Vision"}</button>
-          </div>
-        </div>
-
-        <div class="pill-group vision-pillars" role="tablist" aria-label="Filter by pillar">
-          <button type="button" class="chip ${state.pillarFilter === "all" ? "is-active" : ""}" data-pillar="all">All (${allTiles.length})</button>
-          ${PILLARS.map((p) => {
-            const c = allTiles.filter((t) => t.pillar === p.id).length;
-            return `<button type="button" class="chip ${state.pillarFilter === p.id ? "is-active" : ""}" data-pillar="${p.id}"><span class="pillar-dot" style="background:${p.color}"></span>${p.label}${c ? ` (${c})` : ""}</button>`;
-          }).join("")}
-        </div>
-
-        ${state.formOpen ? `
-          <section class="card vision-builder" id="visionBuilderCard">
-            <div class="card__head">
-              <div>
-                <h2 class="card__title">${editing ? `Edit ${state.year} tile` : `Add to ${state.year} Vision Board`}</h2>
-                <span class="card__sub">Keep it visual and concrete — 6 to 9 high-conviction tiles beat a crowded board.</span>
-              </div>
-              <button type="button" class="lp-ghost-btn" id="cancelVisionFormBtn">Cancel</button>
-            </div>
-            <form id="visionForm" class="vision-form">
-              <div class="vision-form__row">
-                <input class="input grow" name="title" placeholder="Concrete outcome — e.g. Ship LimePane to 1,000 users, Solo trip to Japan…" value="${esc(editing?.title || "")}" required />
-                <select class="select" name="pillar" aria-label="Life pillar">
-                  ${PILLARS.map((p) => `<option value="${p.id}" ${(editing?.pillar || "career") === p.id ? "selected" : ""}>${p.label}</option>`).join("")}
-                </select>
-                <select class="select" name="quarter" aria-label="Target quarter">
-                  ${VISION_QUARTERS.map((q) => `<option value="${q}" ${(editing?.quarter || "All Year") === q ? "selected" : ""}>${q}</option>`).join("")}
-                </select>
-                <select class="select" name="status" aria-label="Status">
-                  <option value="dreaming" ${(editing?.status || "dreaming") === "dreaming" ? "selected" : ""}>Dreaming</option>
-                  <option value="in_motion" ${editing?.status === "in_motion" ? "selected" : ""}>In Motion</option>
-                  <option value="achieved" ${editing?.status === "achieved" ? "selected" : ""}>Achieved ✓</option>
-                </select>
-              </div>
-              <div class="vision-form__row">
-                <input class="input grow" name="subtitle" placeholder="Who I am / why it matters (optional)…" value="${esc(editing?.subtitle || "")}" />
-              </div>
-              <div class="vision-form__row vision-form__media">
-                <input class="input grow" name="imageUrl" id="visionImageUrl" type="text" inputmode="url" placeholder="Cover image URL (optional) — or upload an image →" value="${esc(imgPreview)}" />
-                <label class="vision-btn-ghost vision-upload-btn" for="visionFileInput">${state.uploading ? "Uploading…" : "↑ Upload image"}</label>
-                <input type="file" id="visionFileInput" accept="image/*" hidden />
-                <label class="vision-feat-check">
-                  <input type="checkbox" name="featured" ${editing?.featured ? "checked" : ""} />
-                  <span>★ Featured (wide)</span>
-                </label>
-                <button type="submit" class="vision-btn-primary">${editing ? "Save tile" : "Add tile"}</button>
-              </div>
-              ${imgPreview ? `
-                <div class="vision-preview">
-                  <img src="${esc(imgPreview)}" alt="Cover preview" />
-                  <button type="button" class="mini-btn" id="clearVisionImgBtn">Remove image</button>
+    <div class="vb-canvas ${state.visionMode ? "is-poster" : ""}">
+      <div class="vb-masthead">
+        <div class="vb-masthead__left">
+          <div class="vb-year-row">
+            <span class="vb-year-display">${state.year}</span>
+            <div class="vb-year-meta">
+              <span class="vb-eyebrow">VISION BOARD</span>
+              ${!state.visionMode ? `
+                <div class="vb-year-tabs" role="tablist" aria-label="Vision year">
+                  ${YEARS.map((y) => `<button type="button" class="vb-year-pill ${state.year === y ? "is-active" : ""}" data-year="${y}">${y}</button>`).join("")}
                 </div>
               ` : ""}
-            </form>
-          </section>
-        ` : ""}
-      `}
+            </div>
+          </div>
+          ${state.visionMode ? `
+            ${mantra ? `<p class="vb-mantra-text">“${esc(mantra)}”</p>` : ""}
+          ` : `
+            <input type="text" id="vbMantraInput" class="vb-mantra-input" value="${esc(mantra)}" placeholder="Write your ${state.year} North Star mantra (e.g. Build bold things. Stay strong. Travel far.)…" />
+          `}
+        </div>
+
+        <div class="vb-masthead__right">
+          ${state.visionMode ? `
+            <button type="button" class="vision-btn-ghost" id="exitVisionModeBtn">Exit Poster Mode (Esc)</button>
+          ` : `
+            <div class="vb-counters">
+              <span><strong>${allTiles.length}</strong> ${allTiles.length === 1 ? "pin" : "pins"}</span>
+              ${totalDone ? `<span>· <strong>${totalDone}×</strong> done</span>` : ""}
+              ${achievedCount ? `<span>· <strong>${achievedCount}</strong> achieved</span>` : ""}
+            </div>
+            <div class="vb-masthead__btns">
+              ${allTiles.length > 0 ? `<button type="button" class="vision-btn-ghost" id="enterVisionModeBtn" title="Full-screen clean poster view">✦ Poster Mode</button>` : ""}
+              <button type="button" class="vision-btn-primary" id="toggleVisionFormBtn">+ Pin Vision</button>
+            </div>
+          `}
+        </div>
+      </div>
+
+      ${!state.visionMode && allTiles.length > 0 ? `
+        <div class="vb-filter-strip" role="tablist" aria-label="Filter by pillar">
+          <button type="button" class="vb-filter-pill ${state.pillarFilter === "all" ? "is-active" : ""}" data-pillar="all">All</button>
+          ${PILLARS.map((p) => {
+            const c = allTiles.filter((t) => t.pillar === p.id).length;
+            if (!c && state.pillarFilter !== p.id) return "";
+            return `<button type="button" class="vb-filter-pill ${state.pillarFilter === p.id ? "is-active" : ""}" data-pillar="${p.id}"><span class="pillar-dot" style="background:${p.color}"></span>${p.label} <small>${c}</small></button>`;
+          }).join("")}
+        </div>
+      ` : ""}
 
       ${filtered.length > 0 ? `
-        <div class="vision-grid">
-          ${filtered.map((t) => {
+        <div class="vb-masonry">
+          ${filtered.map((t, idx) => {
             const p = pillarInfo(t.pillar);
             const st = STATUS_META[t.status] || STATUS_META.dreaming;
             const hasImg = Boolean(t.imageUrl);
             const doneCount = Number(t.doneCount || 0);
-            return `
-              <article class="vision-tile vision-tile--${esc(t.pillar)} ${t.featured ? "is-featured" : ""} ${hasImg ? "has-image" : ""} ${t.status === "achieved" ? "is-achieved" : ""}">
-                ${hasImg ? `<img class="vision-tile__bg" src="${esc(t.imageUrl)}" alt="" loading="lazy" />` : ""}
-                <div class="vision-tile__scrim"></div>
-                <div class="vision-tile__inner">
-                  <div class="vision-tile__top">
-                    <div class="vision-tile__badges">
-                      <span class="vision-pill"><span class="pillar-dot" style="background:${p.color}"></span>${p.label}</span>
-                      <span class="vision-pill vision-pill--quiet">${esc(t.quarter || "All Year")}</span>
+            const tiltClass = idx % 3 === 0 ? "vb-tilt-a" : idx % 3 === 1 ? "vb-tilt-b" : "vb-tilt-c";
+
+            if (hasImg) {
+              return `
+                <article class="vb-pin vb-pin--photo ${t.featured ? "is-hero" : ""} ${tiltClass} ${t.status === "achieved" ? "is-achieved" : ""}">
+                  <div class="vb-photo-frame">
+                    <img src="${esc(t.imageUrl)}" alt="${esc(t.title)}" loading="lazy" />
+                    <div class="vb-photo-top">
+                      <span class="vb-tag"><span class="pillar-dot" style="background:${p.color}"></span>${p.label}</span>
+                      ${!state.visionMode ? `
+                        <button type="button" class="vision-status vision-status--${esc(t.status || "dreaming")}" data-cycle-status="${esc(t.id)}" title="Click to advance status">${st.label}</button>
+                      ` : (t.status === "achieved" ? `<span class="vision-status vision-status--achieved">Achieved ✓</span>` : "")}
                     </div>
-                    <button type="button" class="vision-status vision-status--${esc(t.status || "dreaming")}" data-cycle-status="${esc(t.id)}" title="Click to advance status">${st.label}</button>
-                  </div>
-                  <div class="vision-tile__body">
-                    <h3 class="vision-tile__title">${esc(t.title)}</h3>
-                    ${t.subtitle ? `<p class="vision-tile__sub">${esc(t.subtitle)}</p>` : ""}
-                  </div>
-                  <div class="vision-tile__foot">
-                    ${state.visionMode ? `
-                      ${doneCount > 0 ? `<span class="vision-done-poster">✓ Done ${doneCount}×</span>` : `<span></span>`}
-                    ` : `
-                      <div class="vision-done-stepper ${doneCount > 0 ? "has-count" : ""}">
-                        <button type="button" class="vision-done-minus" data-done-delta="${esc(t.id)}|-1" ${doneCount <= 0 ? "disabled" : ""} title="Undo one (−1)" aria-label="Decrease done count">−</button>
-                        <button type="button" class="vision-done-btn" data-done-delta="${esc(t.id)}|1" title="Mark done (+1)">
-                          <span class="vision-done-btn__check">✓</span>
-                          <span>Done</span>
-                          ${doneCount > 0 ? `<span class="vision-done-btn__count">${doneCount}×</span>` : ""}
-                        </button>
-                      </div>
-                      <div class="vision-tile__actions">
-                        <button type="button" class="vision-act-btn ${t.featured ? "is-on" : ""}" data-toggle-feat="${esc(t.id)}" title="${t.featured ? "Unpin wide tile" : "Make wide featured tile"}">${t.featured ? "★" : "☆"}</button>
+                    ${!state.visionMode ? `
+                      <div class="vb-pin-hover-actions">
+                        <button type="button" class="vision-act-btn ${t.featured ? "is-on" : ""}" data-toggle-feat="${esc(t.id)}" title="${t.featured ? "Standard frame" : "Tall hero frame"}">${t.featured ? "★" : "☆"}</button>
                         <button type="button" class="vision-act-btn" data-edit-vision="${esc(t.id)}">Edit</button>
-                        <button type="button" class="vision-act-btn vision-act-btn--del" data-del-vision="${esc(t.id)}" title="Remove tile">Remove</button>
+                        <button type="button" class="vision-act-btn vision-act-btn--del" data-del-vision="${esc(t.id)}">✕</button>
                       </div>
-                    `}
+                    ` : ""}
                   </div>
+                  <div class="vb-polaroid-caption">
+                    <div class="vb-caption-text">
+                      <h3 class="vb-pin-title">${esc(t.title)}</h3>
+                      ${t.subtitle ? `<p class="vb-pin-sub">${esc(t.subtitle)}</p>` : ""}
+                    </div>
+                    <div class="vb-caption-foot">
+                      <span class="vb-quarter">${esc(t.quarter || "All Year")}</span>
+                      ${state.visionMode ? (
+                        doneCount > 0 ? `<span class="vision-done-poster">✓ ${doneCount}×</span>` : ""
+                      ) : `
+                        <div class="vision-done-stepper ${doneCount > 0 ? "has-count" : ""}">
+                          <button type="button" class="vision-done-minus" data-done-delta="${esc(t.id)}|-1" ${doneCount <= 0 ? "disabled" : ""} title="Undo one (−1)" aria-label="Decrease done count">−</button>
+                          <button type="button" class="vision-done-btn" data-done-delta="${esc(t.id)}|1" title="Mark done (+1)">
+                            <span class="vision-done-btn__check">✓</span>
+                            <span>Done</span>
+                            ${doneCount > 0 ? `<span class="vision-done-btn__count">${doneCount}×</span>` : ""}
+                          </button>
+                        </div>
+                      `}
+                    </div>
+                  </div>
+                </article>
+              `;
+            }
+
+            // Editorial Mantra / Typography Pin (when no image is attached)
+            return `
+              <article class="vb-pin vb-pin--mantra vb-pin--${esc(t.pillar)} ${t.featured ? "is-hero" : ""} ${tiltClass} ${t.status === "achieved" ? "is-achieved" : ""}">
+                <div class="vb-mantra-top">
+                  <span class="vb-tag vb-tag--light"><span class="pillar-dot" style="background:${p.color}"></span>${p.label} · ${esc(t.quarter || "All Year")}</span>
+                  ${!state.visionMode ? `
+                    <button type="button" class="vision-status vision-status--${esc(t.status || "dreaming")}" data-cycle-status="${esc(t.id)}" title="Click to advance status">${st.label}</button>
+                  ` : (t.status === "achieved" ? `<span class="vision-status vision-status--achieved">Achieved ✓</span>` : "")}
+                </div>
+                <div class="vb-mantra-body">
+                  <h3 class="vb-mantra-quote">${esc(t.title)}</h3>
+                  ${t.subtitle ? `<p class="vb-mantra-sub">${esc(t.subtitle)}</p>` : ""}
+                </div>
+                <div class="vb-caption-foot">
+                  ${state.visionMode ? (
+                    doneCount > 0 ? `<span class="vision-done-poster">✓ ${doneCount}×</span>` : `<span></span>`
+                  ) : `
+                    <div class="vision-done-stepper ${doneCount > 0 ? "has-count" : ""}">
+                      <button type="button" class="vision-done-minus" data-done-delta="${esc(t.id)}|-1" ${doneCount <= 0 ? "disabled" : ""} title="Undo one (−1)" aria-label="Decrease done count">−</button>
+                      <button type="button" class="vision-done-btn" data-done-delta="${esc(t.id)}|1" title="Mark done (+1)">
+                        <span class="vision-done-btn__check">✓</span>
+                        <span>Done</span>
+                        ${doneCount > 0 ? `<span class="vision-done-btn__count">${doneCount}×</span>` : ""}
+                      </button>
+                    </div>
+                    <div class="vb-mantra-actions">
+                      <button type="button" class="vision-act-btn ${t.featured ? "is-on" : ""}" data-toggle-feat="${esc(t.id)}" title="${t.featured ? "Standard size" : "Tall hero card"}">${t.featured ? "★" : "☆"}</button>
+                      <button type="button" class="vision-act-btn" data-edit-vision="${esc(t.id)}">Edit</button>
+                      <button type="button" class="vision-act-btn vision-act-btn--del" data-del-vision="${esc(t.id)}">✕</button>
+                    </div>
+                  `}
                 </div>
               </article>
             `;
           }).join("")}
         </div>
       ` : `
-        <section class="card vision-empty">
-          <div class="vision-empty__badge">${state.year}</div>
-          <h2 class="vision-empty__title">${allTiles.length === 0 ? `Your ${state.year} Vision Board is open` : "No tiles in this pillar yet"}</h2>
-          <p class="vision-empty__sub">${allTiles.length === 0
-            ? "Keep TimeIsNow for day-to-day execution and use this canvas for the 6–9 long-term outcomes you want to look back on at the end of the year."
-            : "Add a vision tile for this pillar or switch back to All."}</p>
-          ${!state.visionMode ? `<button type="button" class="vision-btn-primary" id="emptyAddVisionBtn">+ Add your first ${state.year} tile</button>` : ""}
-        </section>
+        <div class="vb-empty-stage">
+          <div class="vb-empty-collage" aria-hidden="true">
+            <div class="vb-ghost-card vb-ghost-card--1"></div>
+            <div class="vb-ghost-card vb-ghost-card--2"><span>${state.year}</span></div>
+            <div class="vb-ghost-card vb-ghost-card--3"></div>
+          </div>
+          <h2 class="vb-empty-title">${allTiles.length === 0 ? `Pin your ${state.year} life on this wall` : "No pins in this pillar yet"}</h2>
+          <p class="vb-empty-sub">Mix real photos, places you want to visit, milestones, and typography mantra cards — then track how many times you actually do them.</p>
+          ${!state.visionMode ? `<button type="button" class="vision-btn-primary" id="emptyAddVisionBtn">+ Pin your first ${state.year} vision</button>` : ""}
+        </div>
       `}
     </div>
+    ${modalHtml}
   `;
+
+  document.getElementById("vbMantraInput")?.addEventListener("input", (e) => {
+    saveMantra(state.year, e.target.value);
+  });
 
   document.getElementById("enterVisionModeBtn")?.addEventListener("click", () => setVisionMode(true));
   document.getElementById("exitVisionModeBtn")?.addEventListener("click", () => setVisionMode(false));
 
-  document.getElementById("toggleVisionFormBtn")?.addEventListener("click", () => {
-    state.formOpen = !state.formOpen;
-    if (!state.formOpen) {
-      state.editingId = null;
-      state.draftImageUrl = "";
-    }
-    render();
-  });
-
-  document.getElementById("emptyAddVisionBtn")?.addEventListener("click", () => {
+  const openNewModal = () => {
     state.editingId = null;
     state.draftImageUrl = "";
     state.formOpen = true;
     render();
     document.querySelector("#visionForm input[name='title']")?.focus();
-  });
+  };
 
-  document.getElementById("cancelVisionFormBtn")?.addEventListener("click", () => {
+  const closeModal = () => {
     state.formOpen = false;
     state.editingId = null;
     state.draftImageUrl = "";
     render();
+  };
+
+  document.getElementById("toggleVisionFormBtn")?.addEventListener("click", openNewModal);
+  document.getElementById("emptyAddVisionBtn")?.addEventListener("click", openNewModal);
+  document.getElementById("cancelVisionFormBtn")?.addEventListener("click", closeModal);
+  document.getElementById("cancelVisionFormBtn2")?.addEventListener("click", closeModal);
+  document.getElementById("vbModalBackdrop")?.addEventListener("click", (e) => {
+    if (e.target.id === "vbModalBackdrop") closeModal();
   });
 
   appMain.querySelectorAll("[data-year]").forEach((b) =>
     b.addEventListener("click", () => {
       state.year = Number(b.dataset.year);
+      state.pillarFilter = "all";
       state.editingId = null;
       state.draftImageUrl = "";
       syncHeroTitle();
@@ -291,12 +404,22 @@ function renderVision() {
       render();
     }));
 
+  appMain.querySelectorAll("[data-pick-cover]").forEach((b) =>
+    b.addEventListener("click", () => {
+      state.draftImageUrl = b.dataset.pickCover;
+      const inp = document.getElementById("visionImageUrl");
+      if (inp) inp.value = state.draftImageUrl;
+      appMain.querySelectorAll("[data-pick-cover]").forEach((x) =>
+        x.classList.toggle("is-picked", x.dataset.pickCover === state.draftImageUrl));
+    }));
+
   document.getElementById("clearVisionImgBtn")?.addEventListener("click", () => {
     state.draftImageUrl = "";
     const inp = document.getElementById("visionImageUrl");
     if (inp) inp.value = "";
     if (editing) editing.imageUrl = "";
-    render();
+    appMain.querySelectorAll("[data-pick-cover]").forEach((x) => x.classList.remove("is-picked"));
+    document.querySelector(".vision-preview")?.remove();
   });
 
   document.getElementById("visionFileInput")?.addEventListener("change", async (e) => {
@@ -338,16 +461,13 @@ function renderVision() {
       year: state.year,
       title,
       subtitle: String(fd.get("subtitle") || "").trim(),
-      pillar: String(fd.get("pillar") || "career"),
+      pillar: String(fd.get("pillar") || "experiences"),
       quarter: String(fd.get("quarter") || "All Year"),
       status: String(fd.get("status") || "dreaming"),
       imageUrl: String(fd.get("imageUrl") || "").trim(),
       featured: fd.get("featured") === "on",
     });
-    state.formOpen = false;
-    state.editingId = null;
-    state.draftImageUrl = "";
-    render();
+    closeModal();
   });
 
   appMain.querySelectorAll("[data-done-delta]").forEach((btn) =>
@@ -383,7 +503,6 @@ function renderVision() {
       state.draftImageUrl = tile.imageUrl || "";
       state.formOpen = true;
       render();
-      document.getElementById("visionBuilderCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     }));
 
   appMain.querySelectorAll("[data-del-vision]").forEach((btn) =>
@@ -557,8 +676,15 @@ navTabs.addEventListener("click", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && state.visionMode) {
-    setVisionMode(false);
+  if (e.key === "Escape") {
+    if (state.formOpen) {
+      state.formOpen = false;
+      state.editingId = null;
+      state.draftImageUrl = "";
+      render();
+    } else if (state.visionMode) {
+      setVisionMode(false);
+    }
   }
 });
 
