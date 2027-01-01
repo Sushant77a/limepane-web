@@ -194,9 +194,14 @@ function renderVision() {
             ` : ""}
           </div>
 
-          <div class="vb-modal__foot">
-            <button type="button" class="vision-btn-ghost" id="cancelVisionFormBtn2">Cancel</button>
-            <button type="submit" class="vision-btn-primary">${editing ? "Save Pin" : "Pin to Board"}</button>
+          <div class="vb-modal__foot" style="justify-content:space-between;">
+            ${editing
+              ? `<button type="button" class="vision-act-btn vision-act-btn--del" id="modalDelVisionBtn">Delete pin</button>`
+              : `<span></span>`}
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="vision-btn-ghost" id="cancelVisionFormBtn2">Cancel</button>
+              <button type="submit" class="vision-btn-primary">${editing ? "Save Pin" : "Pin to Board"}</button>
+            </div>
           </div>
         </form>
       </section>
@@ -277,7 +282,6 @@ function renderVision() {
                       <div class="vb-pin-hover-actions">
                         <button type="button" class="vision-act-btn ${t.featured ? "is-on" : ""}" data-toggle-feat="${esc(t.id)}" title="${t.featured ? "Standard frame" : "Tall hero frame"}">${t.featured ? "★" : "☆"}</button>
                         <button type="button" class="vision-act-btn" data-edit-vision="${esc(t.id)}">Edit</button>
-                        <button type="button" class="vision-act-btn vision-act-btn--del" data-del-vision="${esc(t.id)}">✕</button>
                       </div>
                     ` : ""}
                   </div>
@@ -334,7 +338,6 @@ function renderVision() {
                     <div class="vb-mantra-actions">
                       <button type="button" class="vision-act-btn ${t.featured ? "is-on" : ""}" data-toggle-feat="${esc(t.id)}" title="${t.featured ? "Standard size" : "Tall hero card"}">${t.featured ? "★" : "☆"}</button>
                       <button type="button" class="vision-act-btn" data-edit-vision="${esc(t.id)}">Edit</button>
-                      <button type="button" class="vision-act-btn vision-act-btn--del" data-del-vision="${esc(t.id)}">✕</button>
                     </div>
                   `}
                 </div>
@@ -505,16 +508,17 @@ function renderVision() {
       render();
     }));
 
-  appMain.querySelectorAll("[data-del-vision]").forEach((btn) =>
-    btn.addEventListener("click", async () => {
-      const id = btn.dataset.delVision;
-      if (state.editingId === id) {
-        state.editingId = null;
-        state.formOpen = false;
-      }
-      await api("DELETE", `/api/lifeos/vision/${encodeURIComponent(id)}`);
-      render();
-    }));
+  document.getElementById("modalDelVisionBtn")?.addEventListener("click", async () => {
+    if (!state.editingId) return;
+    const tile = (state.data.visionTiles || []).find((x) => x.id === state.editingId);
+    if (!confirm(`Delete "${tile?.title || "this pin"}" from your ${state.year} Vision Board?`)) return;
+    const id = state.editingId;
+    state.editingId = null;
+    state.formOpen = false;
+    state.draftImageUrl = "";
+    await api("DELETE", `/api/lifeos/vision/${encodeURIComponent(id)}`);
+    render();
+  });
 }
 
 // ── RENDER: REVIEW (SWOT + MONTHLY REFLECTION) ────────────────────────────────
