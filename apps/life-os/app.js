@@ -46,6 +46,8 @@ const state = {
   year: 2027,
   pillarFilter: "all",
   visionMode: false,
+  exportMenuOpen: false,
+  exportingLabel: "",
   formOpen: false,
   editingId: null,
   draftImageUrl: "",
@@ -114,8 +116,271 @@ function setVisionMode(on) {
   if (on) {
     state.formOpen = false;
     state.editingId = null;
+    state.exportMenuOpen = false;
   }
   render();
+}
+
+// ── HIGH-RES CANVAS WALLPAPER GENERATOR (4K DESKTOP & PHONE LOCKSCREEN) ───────
+function loadImageForCanvas(url) {
+  return new Promise((resolve) => {
+    if (!url) { resolve(null); return; }
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
+
+function drawWrappedText(ctx, text, x, y, maxWidth, lineHeight, maxLines = 3) {
+  const words = String(text || "").split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = "";
+  for (const w of words) {
+    const test = cur ? `${cur} ${w}` : w;
+    if (ctx.measureText(test).width > maxWidth && cur) {
+      lines.push(cur);
+      cur = w;
+      if (lines.length >= maxLines) break;
+    } else {
+      cur = test;
+    }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  lines.forEach((line, i) => ctx.fillText(line, x, y + i * lineHeight));
+  return lines.length;
+}
+
+function drawImageCover(ctx, img, x, y, w, h) {
+  const ir = img.width / img.height;
+  const br = w / h;
+  let sx = 0, sy = 0, sw = img.width, sh = img.height;
+  if (ir > br) {
+    sw = img.height * br;
+    sx = (img.width - sw) / 2;
+  } else {
+    sh = img.width / br;
+    sy = (img.height - sh) / 2;
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+async function generateVisionWallpaper(preset) {
+  const isPhone = preset === "phone";
+  const tiles = (state.data.visionTiles || []).filter((t) => Number(t.year) === Number(state.year));
+  if (!tiles.length) return;
+
+  state.exportMenuOpen = false;
+  state.exportingLabel = isPhone ? "Rendering Phone Lockscreen…" : "Rendering 4K Wallpaper…";
+  render();
+
+  try {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const images = await Promise.all(tiles.map((t) => loadImageForCanvas(t.imageUrl)));
+
+    const W = isPhone ? 1170 : 3840;
+    const H = isPhone ? 2532 : 2160;
+    const isDark = document.documentElement.getAttribute("data-lp-theme") === "dark";
+
+    const canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+
+    // 1. Studio pinboard backdrop
+    ctx.fillStyle = isDark ? "#111410" : "#f3f1ea";
+    ctx.fillRect(0, 0, W, H);
+
+    // Warm subtle ambient glow
+    const g1 = ctx.createRadialGradient(W * 0.14, H * 0.06, 0, W * 0.14, H * 0.06, W * 0.45);
+    g1.addColorStop(0, isDark ? "rgba(201, 255, 69, 0.10)" : "rgba(201, 255, 69, 0.20)");
+    g1.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g1;
+    ctx.fillRect(0, 0, W, H);
+
+    const g2 = ctx.createRadialGradient(W * 0.88, H * 0.18, 0, W * 0.88, H * 0.18, W * 0.42);
+    g2.addColorStop(0, isDark ? "rgba(139, 92, 246, 0.11)" : "rgba(249, 115, 22, 0.11)");
+    g2.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = g2;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle studio dot grid
+    const dotStep = isPhone ? 36 : 54;
+    ctx.fillStyle = isDark ? "rgba(255,255,255,0.05)" : "rgba(32,35,31,0.06)";
+    for (let y = dotStep; y < H; y += dotStep) {
+      for (let x = dotStep; x < W; x += dotStep) {
+        ctx.beginPath();
+        ctx.arc(x, y, isPhone ? 1.5 : 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    const ink = isDark ? "#f4f6f1" : "#181d16";
+    const muted = isDark ? "rgba(244,246,241,0.62)" : "rgba(24,29,22,0.58)";
+    const cardBg = isDark ? "#1c201b" : "#ffffff";
+    const mantra = getMantra(state.year) || "Build bold things. Stay strong. Live intentionally.";
+
+    // 2. Editorial Masthead (with lockscreen clock-safe top clearance on phone!)
+    const padX = isPhone ? 64 : 150;
+    const headerY = isPhone ? 540 : 120;
+
+    if (isPhone) {
+      ctx.fillStyle = muted;
+      ctx.font = '700 22px "IBM Plex Mono", monospace';
+      ctx.fillText(`${state.year} VISION BOARD`, padX, headerY);
+      ctx.fillStyle = ink;
+      ctx.font = 'italic 400 50px "Instrument Serif", Georgia, serif';
+      drawWrappedText(ctx, `“${mantra}”`, padX, headerY + 58, W - padX * 2, 56, 2);
+    } else {
+      ctx.fillStyle = ink;
+      ctx.font = 'italic 400 176px "Instrument Serif", Georgia, serif';
+      ctx.fillText(String(state.year), padX, headerY + 130);
+      const yearW = ctx.measureText(String(state.year)).width;
+      ctx.fillStyle = muted;
+      ctx.font = '700 28px "IBM Plex Mono", monospace';
+      ctx.fillText("VISION BOARD", padX + yearW + 42, headerY + 46);
+      ctx.fillStyle = ink;
+      ctx.font = 'italic 400 54px "Instrument Serif", Georgia, serif';
+      drawWrappedText(ctx, `“${mantra}”`, padX + yearW + 42, headerY + 114, W - padX * 2 - yearW - 60, 62, 1);
+    }
+
+    // 3. Masonry Pinboard Layout
+    const gridTop = isPhone ? 730 : 345;
+    const gridBottom = H - (isPhone ? 105 : 100);
+    const availH = gridBottom - gridTop;
+    const cols = isPhone ? 2 : (tiles.length <= 4 ? 2 : tiles.length <= 6 ? 3 : 4);
+    const gap = isPhone ? 30 : 48;
+    const colW = (W - padX * 2 - gap * (cols - 1)) / cols;
+    const rows = Math.ceil(tiles.length / cols);
+    const cardH = Math.min(isPhone ? 520 : 790, (availH - gap * (rows - 1)) / rows);
+
+    const tilts = [-0.011, 0.009, -0.006, 0.012, -0.008, 0.007, -0.01];
+    const mantraBgLight = {
+      career: "#edf4ff", health: "#e7fbf2", wealth: "#fef6e4",
+      experiences: "#ffefe6", craft: "#f1fbd8", people: "#f3eeff",
+    };
+    const mantraBgDark = {
+      career: "#172233", health: "#142921", wealth: "#2b2314",
+      experiences: "#2e1d15", craft: "#202914", people: "#231b33",
+    };
+
+    tiles.forEach((t, i) => {
+      const col = i % cols;
+      const row = Math.floor(i / cols);
+      const x = padX + col * (colW + gap);
+      const y = gridTop + row * (cardH + gap);
+      const img = images[i];
+      const p = pillarInfo(t.pillar);
+      const r = isPhone ? 24 : 34;
+
+      ctx.save();
+      ctx.translate(x + colW / 2, y + cardH / 2);
+      ctx.rotate(tilts[i % tilts.length]);
+      ctx.translate(-colW / 2, -cardH / 2);
+
+      // Soft studio drop shadow
+      ctx.shadowColor = isDark ? "rgba(0,0,0,0.55)" : "rgba(24,29,22,0.14)";
+      ctx.shadowBlur = isPhone ? 30 : 54;
+      ctx.shadowOffsetY = isPhone ? 12 : 22;
+
+      roundRectPath(ctx, 0, 0, colW, cardH, r);
+      ctx.fillStyle = img ? cardBg : (isDark ? (mantraBgDark[t.pillar] || cardBg) : (mantraBgLight[t.pillar] || cardBg));
+      ctx.fill();
+      ctx.shadowColor = "transparent";
+
+      // Subtle card border
+      ctx.strokeStyle = isDark ? "rgba(255,255,255,0.10)" : "rgba(32,35,31,0.08)";
+      ctx.lineWidth = isPhone ? 2 : 3;
+      ctx.stroke();
+
+      if (img) {
+        const pad = isPhone ? 14 : 22;
+        const captionH = isPhone ? 132 : 196;
+        const photoW = colW - pad * 2;
+        const photoH = cardH - pad * 2 - captionH;
+
+        ctx.save();
+        roundRectPath(ctx, pad, pad, photoW, photoH, isPhone ? 16 : 22);
+        ctx.clip();
+        drawImageCover(ctx, img, pad, pad, photoW, photoH);
+        ctx.restore();
+
+        // Pillar pill over photo
+        const pillH = isPhone ? 34 : 46;
+        const pillFont = isPhone ? '600 18px "Plus Jakarta Sans", sans-serif' : '600 26px "Plus Jakarta Sans", sans-serif';
+        ctx.font = pillFont;
+        const pillTxt = p.label;
+        const pillW = ctx.measureText(pillTxt).width + (isPhone ? 44 : 62);
+        roundRectPath(ctx, pad + (isPhone ? 12 : 20), pad + (isPhone ? 12 : 20), pillW, pillH, 999);
+        ctx.fillStyle = "rgba(15,19,15,0.68)";
+        ctx.fill();
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(pad + (isPhone ? 28 : 42), pad + (isPhone ? 12 : 20) + pillH / 2, isPhone ? 5 : 7, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#f6f8f3";
+        ctx.fillText(pillTxt, pad + (isPhone ? 40 : 58), pad + (isPhone ? 12 : 20) + pillH / 2 + (isPhone ? 6 : 9));
+
+        // Polaroid caption
+        const capY = pad + photoH + (isPhone ? 42 : 62);
+        ctx.fillStyle = ink;
+        ctx.font = isPhone ? '400 32px "Instrument Serif", Georgia, serif' : '400 48px "Instrument Serif", Georgia, serif';
+        const linesUsed = drawWrappedText(ctx, t.title, pad + 6, capY, photoW - 12, isPhone ? 36 : 54, 2);
+        if (t.subtitle) {
+          ctx.fillStyle = muted;
+          ctx.font = isPhone ? '500 17px "Plus Jakarta Sans", sans-serif' : '500 24px "Plus Jakarta Sans", sans-serif';
+          drawWrappedText(ctx, t.subtitle, pad + 6, capY + linesUsed * (isPhone ? 36 : 54) + (isPhone ? 4 : 8), photoW - 12, isPhone ? 22 : 32, 2);
+        }
+      } else {
+        // Editorial Mantra Pin
+        const pad = isPhone ? 28 : 48;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(pad + 6, pad + 8, isPhone ? 6 : 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = muted;
+        ctx.font = isPhone ? '700 18px "IBM Plex Mono", monospace' : '700 26px "IBM Plex Mono", monospace';
+        ctx.fillText(`${p.label.toUpperCase()} · ${t.quarter || "ALL YEAR"}`, pad + (isPhone ? 22 : 30), pad + (isPhone ? 15 : 18));
+
+        ctx.fillStyle = ink;
+        ctx.font = isPhone ? '400 44px "Instrument Serif", Georgia, serif' : '400 68px "Instrument Serif", Georgia, serif';
+        const linesUsed = drawWrappedText(ctx, t.title, pad, cardH * 0.42, colW - pad * 2, isPhone ? 50 : 76, 3);
+        if (t.subtitle) {
+          ctx.fillStyle = muted;
+          ctx.font = isPhone ? '500 20px "Plus Jakarta Sans", sans-serif' : '500 28px "Plus Jakarta Sans", sans-serif';
+          drawWrappedText(ctx, t.subtitle, pad, cardH * 0.42 + linesUsed * (isPhone ? 50 : 76) + 16, colW - pad * 2, isPhone ? 26 : 38, 3);
+        }
+      }
+
+      ctx.restore();
+    });
+
+    // Download PNG
+    const dataUrl = canvas.toDataURL("image/png");
+    const a = document.createElement("a");
+    a.href = dataUrl;
+    a.download = isPhone
+      ? `${state.year}-vision-phone-lockscreen.png`
+      : `${state.year}-vision-desktop-4k.png`;
+    a.click();
+  } catch (err) {
+    alert("Could not generate wallpaper: " + (err.message || err));
+  } finally {
+    state.exportingLabel = "";
+    render();
+  }
 }
 
 // ── RENDER: EDITORIAL VISION BOARD ────────────────────────────────────────────
@@ -240,7 +505,30 @@ function renderVision() {
               ${achievedCount ? `<span>· <strong>${achievedCount}</strong> achieved</span>` : ""}
             </div>
             <div class="vb-masthead__btns">
-              ${allTiles.length > 0 ? `<button type="button" class="vision-btn-ghost" id="enterVisionModeBtn" title="Full-screen clean poster view">✦ Poster Mode</button>` : ""}
+              ${allTiles.length > 0 ? `
+                <div class="vb-export-wrap">
+                  <button type="button" class="vision-btn-ghost" id="toggleExportMenuBtn" ${state.exportingLabel ? "disabled" : ""}>
+                    ${state.exportingLabel ? esc(state.exportingLabel) : "↓ Wallpaper / Print"}
+                  </button>
+                  ${state.exportMenuOpen ? `
+                    <div class="vb-export-menu" role="menu">
+                      <button type="button" class="vb-export-item" data-export-kind="desktop">
+                        <strong>🖥 Desktop Wallpaper (4K)</strong>
+                        <small>3840 × 2160 PNG · Matches Light/Dark mode</small>
+                      </button>
+                      <button type="button" class="vb-export-item" data-export-kind="phone">
+                        <strong>📱 Phone Lockscreen</strong>
+                        <small>1170 × 2532 PNG · Clock-safe top layout</small>
+                      </button>
+                      <button type="button" class="vb-export-item" data-export-kind="print">
+                        <strong>🖨 Print / Save Wall Poster (PDF)</strong>
+                        <small>Clean A3 / A4 poster layout with zero UI chrome</small>
+                      </button>
+                    </div>
+                  ` : ""}
+                </div>
+                <button type="button" class="vision-btn-ghost" id="enterVisionModeBtn" title="Full-screen clean poster view">✦ Poster Mode</button>
+              ` : ""}
               <button type="button" class="vision-btn-primary" id="toggleVisionFormBtn">+ Pin Vision</button>
             </div>
           `}
@@ -367,6 +655,23 @@ function renderVision() {
 
   document.getElementById("enterVisionModeBtn")?.addEventListener("click", () => setVisionMode(true));
   document.getElementById("exitVisionModeBtn")?.addEventListener("click", () => setVisionMode(false));
+
+  document.getElementById("toggleExportMenuBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    state.exportMenuOpen = !state.exportMenuOpen;
+    render();
+  });
+  appMain.querySelectorAll("[data-export-kind]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const kind = btn.dataset.exportKind;
+      state.exportMenuOpen = false;
+      if (kind === "print") {
+        render();
+        setTimeout(() => window.print(), 80);
+      } else {
+        generateVisionWallpaper(kind);
+      }
+    }));
 
   const openNewModal = () => {
     state.editingId = null;
@@ -679,9 +984,20 @@ navTabs.addEventListener("click", (e) => {
   if (btn) switchView(btn.dataset.view);
 });
 
+document.addEventListener("click", (e) => {
+  if (!state.exportMenuOpen) return;
+  if (!e.target.closest(".vb-export-wrap")) {
+    state.exportMenuOpen = false;
+    render();
+  }
+});
+
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (state.formOpen) {
+    if (state.exportMenuOpen) {
+      state.exportMenuOpen = false;
+      render();
+    } else if (state.formOpen) {
       state.formOpen = false;
       state.editingId = null;
       state.draftImageUrl = "";
