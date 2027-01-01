@@ -132,6 +132,10 @@ function folderIconSvg(color, open) {
   return `<svg class="obs-ficon" viewBox="0 0 18 18" fill="${color}" opacity="${open ? 0.95 : 0.78}" aria-hidden="true"><path d="M2 4.2A1.7 1.7 0 0 1 3.7 2.5h3.5l1.6 1.8h5.5A1.7 1.7 0 0 1 16 6v7.8a1.7 1.7 0 0 1-1.7 1.7H3.7A1.7 1.7 0 0 1 2 13.8V4.2Z"/></svg>`;
 }
 
+function folderPlusSvg() {
+  return `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>`;
+}
+
 function renderFolderNode(node, depth = 0) {
   let html = "";
   for (const [, child] of node.children) {
@@ -141,16 +145,16 @@ function renderFolderNode(node, depth = 0) {
     html += `
       <div class="obs-folder" style="--f-col:${col}">
         <div class="obs-folder__row" style="padding-left:${pad}px">
-          <button type="button" class="obs-folder__btn" data-toggle-folder="${esc(child.path)}">
+          <button type="button" class="obs-folder__btn" data-toggle-folder="${esc(child.path)}" title="${esc(child.path)}">
             <span class="obs-folder__left">
               <span class="obs-chev">${isOpen ? "▾" : "▸"}</span>
               ${folderIconSvg(col, isOpen)}
-              <span>${esc(child.name)}</span>
+              <span class="obs-folder__name">${esc(child.name)}</span>
             </span>
           </button>
           <span class="obs-folder__right">
             <span class="obs-folder__count">${child.count}</span>
-            <button type="button" class="obs-folder__add" data-add-subfolder="${esc(child.path)}" title="New subfolder inside ${esc(child.path)}">📁+</button>
+            <button type="button" class="obs-folder__add" data-add-subfolder="${esc(child.path)}" title="New subfolder inside ${esc(child.path)}">${folderPlusSvg()}</button>
             <button type="button" class="obs-folder__add" data-add-in-folder="${esc(child.path)}" title="New note in ${esc(child.path)}">+</button>
             <button type="button" class="obs-folder__del" data-del-folder="${esc(child.path)}" title="Delete folder ${esc(child.path)}">×</button>
           </span>
@@ -249,9 +253,9 @@ function render() {
         ${renderFolderNode(tree) || `<p class="obs-empty">No folders or notes in ${esc(activeVault)} yet.</p>`}
       </div>
       <div class="obs-trash-bar">
-        <button type="button" class="obs-btn ${showTrash ? "obs-btn--primary" : ""}" id="obsTrashToggleBtn" style="width:100%;justify-content:space-between;">
-          <span>Trash (Soft deleted)</span>
-          <span>${vTrash.length}</span>
+        <button type="button" class="obs-btn obs-trash-btn ${showTrash ? "is-open" : ""}" id="obsTrashToggleBtn">
+          <span>Trash</span>
+          <span class="obs-folder__count">${vTrash.length}</span>
         </button>
         ${showTrash ? `
           <div class="obs-trash-list">
